@@ -53,7 +53,8 @@ namespace Astra.Unity
         readonly List<Candidate> priority = new List<Candidate>();  // lamps, hysteresis-ordered
         readonly List<Lamp> lamps = new List<Lamp>();
         readonly List<string> lampNotes = new List<string>(); // Detail: each lamp considered, with its reach
-        Color lampLight; // what the sent lamps give at her chest, in her light's scale (the fog's share)
+        Color lampFog; // what the sent lamps give the fog at her chest, in her light's scale
+        Vector3? viewFrom; // the camera this message is for, where it stands (the fog's phase angle)
         readonly List<Sun> suns = new List<Sun>();                  // extra suns besides the primary
         readonly HashSet<int> lastLampIds = new HashSet<int>();
         readonly HashSet<int> newLampIds = new HashSet<int>();
@@ -91,7 +92,7 @@ namespace Astra.Unity
         /// (<see cref="Physical"/> only — Built-in/URP read <c>RenderSettings.fog</c> directly): its
         /// density, its colour and the colour's kind (0: an albedo the light at her lights; 1: a tint of
         /// the sky; 2: a colour as it is). Null = no adapter; <c>enabled</c> false = no fog on the way.</summary>
-        public Func<Vector3, (bool enabled, float density, Color color, int kind)> PipelineFog { get; set; }
+        public Func<Vector3, (bool enabled, float density, Color color, int kind, float anisotropy, float probe)> PipelineFog { get; set; }
 
         // The HDRP fog as last sent, eased toward the fog read now (BuildFog): a camera stepping into a
         // fog box changed the fog's density and colour four- to fivefold from one message to the next,
@@ -157,6 +158,7 @@ namespace Astra.Unity
                 last = own;
                 return own;
             }
+            viewFrom = camera != null ? camera.transform.position : (Vector3?)null;
             points[0] = feet + Vector3.up * (0.92f * height); // head
             points[1] = feet + Vector3.up * (0.72f * height); // chest
             points[2] = feet + Vector3.up * (0.5f * height);  // hips
@@ -265,8 +267,11 @@ namespace Astra.Unity
         /// sees. Built-in/URP: <c>RenderSettings.fog</c> verbatim (colour, mode, density/extent).
         /// HDRP (<see cref="Physical"/>): the fog between the camera and her chest through
         /// <see cref="PipelineFog"/> — an equivalent density and, with volumetric fog, its unlit albedo,
-        /// weighted by what each fog gives to the way; that fog is LIT HERE, with the light that lights
-        /// her: her ambient (<paramref name="ar"/>..<paramref name="ab"/>, the cube's mean), the sun as
+        /// weighted by what each fog gives to the way; that fog is LIT HERE, as HDRP's volumetric lighting
+        /// lights it — each light's illuminance times the phase function toward the camera
+        /// (<see cref="Phase"/>, the fog's anisotropy) and its volumetric dimmer, never the light a surface
+        /// returns — with the light that lights her: her ambient (<paramref name="ar"/>..<paramref name="ab"/>,
+        /// the cube's mean, times the fog's probe dimmer), the sun as
         /// far as the sky over her is open (<paramref name="open"/> — the fog is the air between the
         /// camera and her, lit where she herself may stand in a shadow; none where her ambient comes
         /// from local probes, which then carry it), and the lamps at her chest with their cones. With
@@ -284,7 +289,7 @@ namespace Astra.Unity
                 // Named explicitly: a bare `var` here would merge the ternary's branches into an
                 // UNNAMED tuple type (the literal fallback carries no names), and `.enabled` below
                 // would not compile.
-                (bool enabled, float density, Color color, int kind) f = PipelineFog != null ? PipelineFog(chest) : default;
+                (bool enabled, float density, Color color, int kind, float anisotropy, float probe) f = PipelineFog != null ? PipelineFog(chest) : default;
                 if (!f.enabled || !(f.density > 0))
                 {
                     fogAt = -1; // nothing to ease from: the next fog starts where it is read
@@ -304,12 +309,28 @@ namespace Astra.Unity
                         cb = f.color.b * PostExposure;
                         break;
                     default:
-                        // Her ambient is already in the picture's scale with PostExposure; the sun's
-                        // intensity and the lamps' light carry DirectScale, which holds PostExposure too.
-                        double sky = sun.HasValue && open.HasValue ? sun.Value.Intensity * open.Value : 0;
-                        cr = f.color.r * (ar + lampLight.r + (sun.HasValue ? sun.Value.Color.X * sky : 0));
-                        cg = f.color.g * (ag + lampLight.g + (sun.HasValue ? sun.Value.Color.Y * sky : 0));
-                        cb = f.color.b * (ab + lampLight.b + (sun.HasValue ? sun.Value.Color.Z * sky : 0));
+                        // The light the fog itself scatters toward the camera, as HDRP's volumetric
+                        // lighting gives it: a light's illuminance times the PHASE function toward the
+                        // camera (Cornette-Shanks, the fog's anisotropy) times its volumetric dimmer, and
+                        // the sky's probe times the fog's probe dimmer. Not the light a surface facing it
+                        // returns (illuminance / π): the sun lit her fog four times too bright, and she
+                        // stood out of the storm brighter than the haze round her (live check 2026-12-13).
+                        // Her ambient (the cube's mean = the mean radiance an isotropic fog takes) is in the
+                        // picture's scale with PostExposure; the sun's intensity and the lamps' light carry
+                        // DirectScale (… / π), which holds PostExposure too.
+                        double sky = 0;
+                        if (sun.HasValue && open.HasValue)
+                        {
+                            float dimmer = Compat.LightDimmer(this.sun);
+                            // The angle between the way to the sun and the camera's ray to her (HDRP's cosθ).
+                            float cos = viewFrom.HasValue && this.sun != null ? Vector3.Dot(-this.sun.transform.forward.normalized, (chest - viewFrom.Value).normalized) : 0f;
+                            sky = sun.Value.Intensity * open.Value * Math.PI * Phase(f.anisotropy, cos)
+                                  * (dimmer > 1e-4f ? Compat.VolumetricDimmer(this.sun) / dimmer : 1f);
+                        }
+                        double probe = f.probe;
+                        cr = f.color.r * (ar * probe + lampFog.r + (sun.HasValue ? sun.Value.Color.X * sky : 0));
+                        cg = f.color.g * (ag * probe + lampFog.g + (sun.HasValue ? sun.Value.Color.Y * sky : 0));
+                        cb = f.color.b * (ab * probe + lampFog.b + (sun.HasValue ? sun.Value.Color.Z * sky : 0));
                         break;
                 }
                 float now = Time.unscaledTime;
@@ -351,6 +372,15 @@ namespace Astra.Unity
                 default: // Exponential
                     return RenderSettings.fogDensity > 0 ? new Fog { Color = color, Mode = "exp", Density = Quantise(RenderSettings.fogDensity) } : (Fog?)null;
             }
+        }
+
+        /// <summary>HDRP's Cornette-Shanks phase function for anisotropy <paramref name="g"/> at
+        /// <paramref name="cos"/> (the way to the light · the camera's ray): what share of the light an
+        /// isotropic-to-forward fog scatters toward the camera, per steradian; 1/(4π) averaged over every way.</summary>
+        static double Phase(float g, float cos)
+        {
+            double gg = g * g;
+            return 3.0 / (8.0 * Math.PI) * (1 - gg) / (2 + gg) * (1 + cos * cos) / Math.Pow(Math.Max(1e-4, 1 + gg - 2 * g * cos), 1.5);
         }
 
         /// <summary>The sun struct for one directional light (the primary or an extra): its colour
@@ -637,7 +667,7 @@ namespace Astra.Unity
 
             lamps.Clear();
             newLampIds.Clear();
-            lampLight = Color.black;
+            lampFog = Color.black;
             lampNotes.Clear();
             for (int ci = 0; ci < priority.Count; ci++)
             {
@@ -698,8 +728,9 @@ namespace Astra.Unity
                 }
                 lamps.Add(lamp);
                 // What the engine makes of it at her chest (intensity × window / d², its colour, the
-                // cone): the light the fog around her takes from it.
-                lampLight += c * (Falloff(l, d) * DirectScale * reach * Cone(l, chest));
+                // cone), as the fog around her scatters it: × π (DirectScale holds a Lambert's 1/π)
+                // × the phase function averaged over every way, 1/(4π), × its volumetric dimmer.
+                lampFog += c * (Falloff(l, d) * DirectScale * reach * Cone(l, chest) * 0.25f * Compat.VolumetricDimmer(l));
                 newLampIds.Add(l.GetInstanceID());
             }
             lastLampIds.Clear();

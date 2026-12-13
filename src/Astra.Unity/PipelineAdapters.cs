@@ -252,7 +252,7 @@ namespace Astra.Unity
         static Func<string> failed;
         static Func<Camera, float> exposure;
         static bool ambient;
-        static Func<Camera, Vector3, (bool enabled, float density, Color color, int kind)> fog;
+        static Func<Camera, Vector3, (bool enabled, float density, Color color, int kind, float anisotropy, float probe)> fog;
         static Camera attachedTo;
 
         public static string Missing { get; private set; } = "not looked for";
@@ -304,7 +304,7 @@ namespace Astra.Unity
             catch (Exception) { exposure = null; } // lights unconverted
             try { Sh.BindHdrp(); ambient = true; }
             catch (Exception) { ambient = false; }
-            try { fog = Adapters.Method<Func<Camera, Vector3, (bool, float, Color, int)>>("Astra.Hdrp", "Astra.Unity.HdrpLight", "ReadFogAlong"); }
+            try { fog = Adapters.Method<Func<Camera, Vector3, (bool, float, Color, int, float, float)>>("Astra.Hdrp", "Astra.Unity.HdrpLight", "ReadFogAlong"); }
             catch (Exception) { fog = null; } // no HDRP fog
 #endif
         }
@@ -345,20 +345,21 @@ namespace Astra.Unity
         }
 
         /// <summary>HDRP's fog between <paramref name="cam"/> and <paramref name="to"/> as one exponential
-        /// fog — its density and colour, and what kind of colour (the adapter's <c>ReadFogAlong</c>);
-        /// <c>enabled</c> false when there is none or the adapter cannot read it.</summary>
-        public static (bool enabled, float density, Color color, int kind) Fog(Camera cam, Vector3 to)
+        /// fog — its density and colour, what kind of colour, and the volumetric fog's anisotropy and
+        /// ambient probe dimmer (the adapter's <c>ReadFogAlong</c>); <c>enabled</c> false when there is
+        /// none or the adapter cannot read it.</summary>
+        public static (bool enabled, float density, Color color, int kind, float anisotropy, float probe) Fog(Camera cam, Vector3 to)
         {
-            if (fog == null) return (false, 0f, Color.black, 0);
+            if (fog == null) return (false, 0f, Color.black, 0, 0f, 1f);
             try
             {
                 var f = fog(cam, to);
-                return f.enabled && f.density > 0 && !float.IsInfinity(f.density) && !float.IsNaN(f.density) ? f : (false, 0f, Color.black, 0);
+                return f.enabled && f.density > 0 && !float.IsInfinity(f.density) && !float.IsNaN(f.density) ? f : (false, 0f, Color.black, 0, 0f, 1f);
             }
             catch (Exception)
             {
                 fog = null;
-                return (false, 0f, Color.black, 0);
+                return (false, 0f, Color.black, 0, 0f, 1f);
             }
         }
 

@@ -197,7 +197,7 @@ namespace Astra.Unity
         /// (distanceFadeStart..End). Its volume mask texture is not read.
         /// The colour: with volumetric fog, the boxes' and the fog's ALBEDO weighted by what each gives
         /// to the way (<c>kind</c> 0) — unlit: the foundation lights it with the light that lights her
-        /// (<c>LightFeed.BuildFog</c>). Without volumetric fog, the analytic fog's own: Sky Color's tint
+        /// (<c>LightFeed.BuildFog</c>), through the fog's anisotropy and probe dimmer, returned with it. Without volumetric fog, the analytic fog's own: Sky Color's tint
         /// (<c>kind</c> 1: the foundation multiplies it by the sky's mean) or Constant Color times the
         /// exposure (<c>kind</c> 2, as it is). <c>(false, …)</c> with no Fog override, or nothing on the
         /// way. The CAMERA's own volume stack: HDRP updates only each camera's
@@ -205,9 +205,9 @@ namespace Astra.Unity
         /// the shared VolumeManager.instance.stack, which held stale values. Called by reflection, once
         /// a light message.
         /// </summary>
-        static (bool enabled, float density, Color color, int kind) ReadFogAlong(Camera cam, Vector3 to)
+        static (bool enabled, float density, Color color, int kind, float anisotropy, float probe) ReadFogAlong(Camera cam, Vector3 to)
         {
-            var none = (false, 0f, Color.black, 0);
+            var none = (false, 0f, Color.black, 0, 0f, 1f);
             if (cam == null) return none;
             var hd = HDCamera.GetOrCreate(cam);
             var fog = hd.volumeStack?.GetComponent<UnityEngine.Rendering.HighDefinition.Fog>();
@@ -268,16 +268,18 @@ namespace Astra.Unity
             }
             if (!(tau > 1e-6f)) return none;
             float density = tau / Steps; // = optical depth / d: each sample stands for d/Steps metres
-            if (volumetric) return (true, density, new Color(scattered.r / tau, scattered.g / tau, scattered.b / tau, 1f), 0);
+            if (volumetric)
+                return (true, density, new Color(scattered.r / tau, scattered.g / tau, scattered.b / tau, 1f), 0,
+                        Mathf.Clamp(fog.anisotropy.value, -1f, 1f), Mathf.Max(0f, fog.globalLightProbeDimmer.value));
             if (fog.colorMode.value == FogColorMode.ConstantColor)
             {
                 float e = Exposure(cam);
                 if (!(e > 0)) return none;
                 var c = fog.color.value;
-                return (true, density, new Color(c.r * e, c.g * e, c.b * e, 1f), 2);
+                return (true, density, new Color(c.r * e, c.g * e, c.b * e, 1f), 2, 0f, 1f);
             }
             var tint = fog.tint.value;
-            return (true, density, new Color(tint.r, tint.g, tint.b, 1f), 1);
+            return (true, density, new Color(tint.r, tint.g, tint.b, 1f), 1, 0f, 1f);
         }
 
         /// <summary>The points along the way the fog is summed at.</summary>
