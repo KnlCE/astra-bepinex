@@ -21,6 +21,21 @@ whose reply lists `capture-live` — each `{"t":"capture","inbox":…}`; the fou
 `capture` in its `caps`), an integration's `CaptureWhile` writes `.vrma` takes there and sends
 `clip_ready` (`src/Astra.Bridge.Core/Capture`).
 
+**Her carrier, ahead of the engine (foundation side).** Only to an engine whose reply's `caps` NAMES
+`carrier` (an engine that names no `caps` gets neither field), `avatar` carries two optional fields:
+
+- `carrier: [x,y,z]`: while an integration sets `Her.Carrier`, the origin of what she stands on that
+  moves (a ship, a lift), in `pos`'s axes, read at the same moment as `pos`. The engine's springs are to
+  feel only how `pos − carrier` changes.
+- `cut: true`: her motion since the previous `avatar` is no motion, and her springs keep their shape.
+  The foundation sends it after a teleport (the stock follower's, `Footing.Put`, `Her.Cut()`), a jump of
+  over 3 m in a frame, a carrier taken, left or switched, and the first `avatar` after frames that sent
+  none (hidden, not placed).
+
+`vel`, and the `speed` the foundation measures, are her own motion: on a carrier, relative to it, from
+every engine. The carrier's turn (`carrier_rot`) is not sent yet. The engine's own page gains these
+fields when an engine acts on them.
+
 **What a released engine has (2026-10-14).** BRIDGE.md describes the engine as it is built today,
 ahead of its newest release, v0.2.0 (2026-10-07). v0.2.0 has the `caps` words `views`, `caster`,
 `light`, `light.fog`, `params`, `cues`, `game-level` and `lenient`. Everything else below comes with

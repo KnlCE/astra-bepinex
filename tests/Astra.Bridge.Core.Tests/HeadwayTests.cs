@@ -216,4 +216,41 @@ public class HeadwayTests
         Assert.True(got < 0.5f * stepped, "the case the note's own share would have reported");
         Assert.False(Headway.Stepping(stepped, during));
     }
+
+    [Fact]
+    public void While_a_carrier_moves_her_she_is_never_held_up_on_one_that_stands_still_she_is()
+    {
+        // A ship landing (Lethal Company, 2026-12-13): its walls move into her step every frame, and the
+        // game moves their colliders later than her. Counted, that puffed her out of the ship.
+        const float dt = 1f / 60;
+        var moving = new Her();
+        for (int i = 0; i < 6 * 60; i++)
+        {
+            moving.Headway.On(7, moving: true);
+            moving.Step(4, 0, dt, Wall);
+            Assert.False(moving.Held, $"carried, held up at {moving.T:0.00} s");
+        }
+        // ...and once it stands still, its room holds her up like the ground
+        var parked = new Her();
+        parked.Headway.On(7, moving: false);
+        Assert.InRange(FirstHeld(parked, 4, 0, dt, 5, Wall), Headway.TeleportAfter - 0.01f, Headway.TeleportAfter + 0.15f);
+    }
+
+    [Fact]
+    public void A_carrier_taken_or_left_starts_the_count_again()
+    {
+        const float dt = 1f / 60;
+        var her = new Her();
+        for (int i = 0; i < 1.9f / dt; i++) her.Step(4, 0, dt, Wall);
+        her.Headway.On(7, moving: false); // she stepped onto the ship
+        for (int i = 0; i < 0.3f / dt; i++) her.Step(4, 0, dt, Wall);
+        Assert.False(her.Headway.HeldUp(Headway.TeleportAfter), "the ground's 1.9 s and the ship's 0.3 s were added up");
+        for (int i = 0; i < 1.6f / dt; i++) her.Step(4, 0, dt, Wall);
+        her.Headway.On(0, moving: false); // ...and off it again
+        for (int i = 0; i < 0.3f / dt; i++) her.Step(4, 0, dt, Wall);
+        Assert.False(her.Headway.HeldUp(Headway.TeleportAfter), "the ship's 1.9 s and the ground's 0.3 s were added up");
+        // the same carrier frame after frame is no change
+        her.Headway.On(0, moving: false);
+        Assert.True(FirstHeld(her, 4, 0, dt, 2, Wall) > 0, "never held up on the ground again");
+    }
 }

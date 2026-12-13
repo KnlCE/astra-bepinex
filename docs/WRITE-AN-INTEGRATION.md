@@ -266,10 +266,26 @@ A brain is an `IBrain` with one method, `Step(FrameContext f)`, called every fra
 | `Anchor` | which of her points `Position` names: a VRM humanoid bone such as `"hips"`, or `"feet"` (null) |
 | `Airborne` | off the ground: a raw fact for her animations |
 | `Placed` | has she been placed yet? Nothing is drawn until she is |
+| `Carrier` | optional: what she stands on that moves (a ship, a lift, a cart); null is the world |
+| `Cut()` | her next placement is no motion: she was put somewhere at once |
 
 A seat in a vehicle is `Her.Anchor = "hips"`, `Her.Up` set to the seat's up, and
 `Cues.Play("seat")`. PEAK's `MountainBrain` is a full example: she waits under a wall while you
 climb and leaps up after you.
+
+**On something that moves.** While she stands on a ship, a lift or a cart, set `Her.Carrier` to its
+transform, and null when she steps off. Her motion is then measured against it. Her `speed` is her walk
+on its floor, so she does not run on the spot while the ship flies. Her hair and clothes feel only her
+own steps, not its landing (with an engine that supports it). The stock follower's held-up rule
+(`UsePathHint` below) does not count the frames it moves her. The foundation only measures. Your brain
+still moves her with it: `f.Carried` is how far it moved the point she stood on since the last frame
+(its turn included), and `Footing.Step` takes it as `carried`. Taking a carrier, leaving it or switching
+to another is a cut by itself.
+
+**Put somewhere at once.** When your brain moves her in one go (a puff into a seat, out of sight to a
+door), call `Her.Cut()`. Her hair then keeps its shape instead of swinging from the jump. `Footing.Put`
+and the stock follower's teleport call it themselves. A jump of over 3 m in one frame, and the first
+frame she is drawn after frames she was not, count as a cut too.
 
 ### How she walks: `Gait`
 
@@ -309,7 +325,8 @@ feet.Put(f, door, inward);
 
 `HoldWithoutGround = false` lets her fall where there is nothing below at all (the follower, which
 puts her back near the player after 3 s in the air). `Step`'s `carried` is how far what she stands on
-moved her this frame (a ship): added first, so its rise is never her fall.
+moved her this frame (a ship: `f.Carried` while `Her.Carrier` is set): added first, so its rise is never
+her fall. `Put` is a cut (`Her.Cut()`).
 
 ### The way round walls: `UsePathHint`
 
@@ -602,8 +619,8 @@ set's default. `Params` is cleared every frame, so set every fact every frame.
 - **Names** are identifiers of at most 32 characters. The published integrations use snake_case:
   `climbing` (PEAK); `fear`, `inside`, `in_ship`, `crouching`, `ladder`, `underwater` (Lethal
   Company); `crouching`, `sprinting`, `in_bell`, `upside_down` (Content Warning).
-- **`speed` and `airborne` are measured by the foundation** from her own motion and `Her.Airborne`.
-  Do not send them.
+- **`speed` and `airborne` are measured by the foundation** from her own motion (on a `Her.Carrier`,
+  against it) and `Her.Airborne`. Do not send them.
 - **Send facts no pack uses yet.** The engine remembers a parameter her set does not declare; when a
   pack that declares it becomes active, it starts from your last value. When the game lets her go,
   every parameter returns to its default.

@@ -126,6 +126,8 @@ namespace Astra.Unity
             if (Time.frameCount != lastFrame + 1) Reseed();
             lastFrame = Time.frameCount;
             var her = f.Her;
+            // On a moving floor her steps say nothing of being held up (Headway.On).
+            headway.On(her.Carrier != null ? her.Carrier.GetInstanceID() : 0, f.Carried != Vector3.zero);
             var s = f.Follow;
             var player = f.Player.Value;
             var target = player.Feet;
@@ -545,6 +547,7 @@ namespace Astra.Unity
             her.Facing = back == Vector3.zero ? ahead : back;
             her.Placed = true;
             her.Airborne = false;
+            her.Cut(); // a jump, not a run: her hair does not fly from it
             vel = Vector3.zero;
             gait = Gait.Standing(her.Facing);
             headway.Reset();

@@ -62,6 +62,15 @@ namespace Astra.Unity
         /// hello (<see cref="TellLink"/>).</summary>
         volatile ParamDeclarations declared;
         Vector3 lastPosition, velocity;
+        // Her carrier (Her.Carrier) as it stood when her motion was last measured: its id (0 = none) and
+        // pose; its origin then, for the avatar message (null = none); a cut owed to the engine, and the
+        // frame her placement last went.
+        int carrierId;
+        Vector3 carrierPos;
+        Quaternion carrierTurn = Quaternion.identity;
+        Vector3? carrierAt;
+        bool cutOwed;
+        int placedFrame = -10;
         Vector3 goodPosition, goodFacing = Vector3.forward;
         float scale = 1;
         // Her size from the player's height (MatchPlayerHeight): the size in force, a new one waiting
@@ -358,6 +367,11 @@ namespace Astra.Unity
             follow.Verbose = settings.FollowLog.Value;
             frame.Ignore = ignore;
             frame.Params.Clear();
+            // How far her carrier moved the point she stood on: the same carrier as when her motion was
+            // last measured, else nothing (taken, left or switched this frame).
+            var rides = Live(her.Carrier);
+            frame.Carried = rides != null && her.Placed && rides.GetInstanceID() == carrierId ? Carry(rides, her.Position) - her.Position : Vector3.zero;
+            if (!Finite(frame.Carried)) frame.Carried = Vector3.zero;
 
             // The player the config names wins over the integration's; the default last.
             string configured = settings.PlayerObject.Value;
@@ -399,15 +413,40 @@ namespace Astra.Unity
                 goodFacing = her.Facing;
             }
 
-            // Her motion, measured: a jump of metres in a frame is a teleport, not speed.
+            // Her motion, measured — her OWN: on a carrier, from where it took her (a ship that lands made her
+            // run on the spot when it was measured in the world: Lethal Company, 2026-12-12). A jump of metres
+            // in a frame is a teleport, not speed; a carrier taken, left or switched leaves this frame's motion
+            // unknown, and her speed holds. Each is a cut for the engine (Her.Cut).
             float dt = Mathf.Max(frame.DeltaTime, 1e-4f);
-            var moved = her.Position - lastPosition;
+            var carrier = Live(her.Carrier);
+            int id = carrier != null ? carrier.GetInstanceID() : 0;
+            bool switched = id != carrierId;
+            var moved = her.Position - (carrier != null && !switched ? Carry(carrier, lastPosition) : lastPosition);
             lastPosition = her.Position;
-            velocity = moved.magnitude > 3f ? Vector3.zero : Vector3.Lerp(velocity, moved / dt, 1 - Mathf.Exp(-dt * 12));
+            bool jumped = her.cut || (!switched && moved.magnitude > 3f);
+            her.cut = false;
+            if (jumped) velocity = Vector3.zero;
+            else if (!switched) velocity = Vector3.Lerp(velocity, moved / dt, 1 - Mathf.Exp(-dt * 12));
             if (!Finite(velocity)) velocity = Vector3.zero;
+            cutOwed |= jumped || switched;
+            carrierId = id;
+            if (carrier != null)
+            {
+                carrierPos = carrier.position;
+                carrierTurn = carrier.rotation;
+            }
+            carrierAt = carrier != null && Finite(carrierPos) ? carrierPos : (Vector3?)null;
 
             scale = Size(d, dt);
         }
+
+        /// <summary>A carrier that still exists (a destroyed one is none).</summary>
+        static Transform Live(Transform t) => t != null ? t : null;
+
+        /// <summary>Where <paramref name="carrier"/>, moved and turned since her motion was last measured,
+        /// has taken the point <paramref name="p"/> that stood on it then.</summary>
+        Vector3 Carry(Transform carrier, Vector3 p) =>
+            carrier.position + carrier.rotation * Quaternion.Inverse(carrierTurn) * (p - carrierPos);
 
         /// <summary>
         /// Her size: the player's own Scale wins; else the integration's "this tall next to the

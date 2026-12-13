@@ -89,6 +89,17 @@ public class JsonAndMessagesTests
     }
 
     [Fact]
+    public void an_avatar_on_a_carrier_names_it_and_a_cut_says_so()
+    {
+        var p = new Placement { Pos = new Vec3(1, 0, 2), Fwd = new Vec3(0, 0, 1), Carrier = new Vec3(-17.5, 4, 16), Cut = true };
+        Assert.Equal("{\"t\":\"avatar\",\"id\":0,\"pos\":[1,0,2],\"fwd\":[0,0,1],\"carrier\":[-17.5,4,16],\"cut\":true}", Messages.Avatar(p));
+        p.Cut = false;
+        Assert.EndsWith("\"carrier\":[-17.5,4,16]}", Messages.Avatar(p));
+        p.Carrier = new Vec3(double.NaN, 0, 0); // a broken carrier refuses the placement, never sends NaN
+        Assert.Null(Messages.Avatar(p));
+    }
+
+    [Fact]
     public void a_parameter_set_again_replaces_its_value_in_place()
     {
         var ps = new ParamSet().Set("speed", 1).Set("airborne", true).Set("speed", 2);

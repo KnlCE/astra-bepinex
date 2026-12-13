@@ -72,7 +72,8 @@ namespace Astra.Sdk
         /// <summary>
         /// Put her at <paramref name="at"/> at once, on the ground under it (a door she comes out of, a
         /// spot out of sight, a teleport); with no ground under it, at <paramref name="at"/> itself. No fall
-        /// under way; she faces <paramref name="facing"/> (its horizontal part) when it is not zero.
+        /// under way; she faces <paramref name="facing"/> (its horizontal part) when it is not zero. A cut
+        /// (<see cref="Her.Cut"/>): her hair does not swing from the jump.
         /// </summary>
         public void Put(FrameContext f, Vector3 at, Vector3 facing = default)
         {
@@ -83,6 +84,7 @@ namespace Astra.Sdk
             Reset();
             her.Position = at;
             her.Airborne = false;
+            her.Cut();
             Turn(her, facing, 0f, 0f);
         }
 
@@ -93,7 +95,8 @@ namespace Astra.Sdk
         /// <see cref="Her.Airborne"/> set. <paramref name="facing"/>: turn her toward it at
         /// <paramref name="turnRate"/> radians a second (zero: she keeps her facing; a rate of 0 or less:
         /// at once). <paramref name="carried"/>: how far what she stands on moved her this frame (a ship, a
-        /// lift), added first, so its rise or fall is never hers.
+        /// lift: <see cref="FrameContext.Carried"/> with <see cref="Her.Carrier"/> set), added first, so its
+        /// rise or fall is never hers.
         /// </summary>
         public void Step(FrameContext f, Vector3 at, Vector3 facing = default, float turnRate = 6f, Vector3 carried = default)
         {

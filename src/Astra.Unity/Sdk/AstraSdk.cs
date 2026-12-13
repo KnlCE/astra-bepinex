@@ -284,6 +284,23 @@ namespace Astra.Sdk
         public bool Airborne;
         /// <summary>Has she been placed in the world yet? Until then nothing is drawn.</summary>
         public bool Placed;
+        /// <summary>
+        /// Optional: what she stands on that moves — a ship, a lift, a cart (null = the world). Set it while
+        /// she is on it. Her motion is then measured against it: her <c>speed</c> is her walk on its floor,
+        /// not its flight, and her hair and clothes feel only her own steps, not its landing (an engine
+        /// that names <c>carrier</c>). The brain still moves her with it
+        /// (<see cref="FrameContext.Carried"/> says how far): the foundation only measures.
+        /// <para>Taking one, leaving it or switching to another is a cut (<see cref="Cut"/>) by itself.</para>
+        /// </summary>
+        public Transform Carrier;
+
+        internal bool cut;
+
+        /// <summary>Her next placement is no motion: she was put somewhere at once (a puff, a seat out of
+        /// sight). Her hair and clothes keep their shape instead of swinging from the jump. The stock
+        /// follower's teleport and <see cref="Footing.Put"/> say it themselves; a jump of over 3 m in a
+        /// frame, a carrier taken or left and frames she was not drawn count as one too.</summary>
+        public void Cut() => cut = true;
     }
 
     /// <summary>A brain: decides, every frame, where she stands (<see cref="FrameContext.Her"/>).</summary>
@@ -313,6 +330,11 @@ namespace Astra.Sdk
         public PlayerInfo? Player { get; internal set; }
         /// <summary>Where she is; a brain writes it.</summary>
         public Her Her { get; }
+        /// <summary>How far her <see cref="Her.Carrier"/> moved the point she stood on since the last frame
+        /// (its turn included): what a brain moves her by to keep her on it, and what
+        /// <see cref="Footing.Step"/> takes as <c>carried</c>. Zero with no carrier, and the frame one is
+        /// taken, left or switched.</summary>
+        public Vector3 Carried { get; internal set; }
         /// <summary>Her animation set's parameters beyond the two the foundation measures itself
         /// (<c>speed</c> from her motion, <c>airborne</c> from <see cref="Her.Airborne"/>): RAW FACTS
         /// only — <c>climbing = true</c>, never <c>animation = "climb"</c>. Cleared every frame.</summary>

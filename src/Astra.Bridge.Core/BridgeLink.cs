@@ -164,19 +164,21 @@ namespace Astra.Bridge
 
         /// <summary>Does the connected engine tell this game when the player flips the capture switch
         /// (<c>capture-live</c>)? Without it the switch takes effect from the game's next connection.</summary>
-        public bool CaptureLive
-        {
-            get
-            {
-                var caps = hello?.Caps;
-                return caps != null && caps.Contains("capture-live");
-            }
-        }
+        public bool CaptureLive => Names("capture-live");
 
         /// <summary>Does the connected engine declare <paramref name="cap"/> (<c>hello.caps</c>)? True
         /// when no hello has arrived yet, or it named no <c>caps</c> at all (an engine from before
         /// capability negotiation): the foundation then keeps sending what it always sent.</summary>
         public bool Supports(string cap) => HelloReply.Supports(hello?.Caps, cap);
+
+        /// <summary>Has the connected engine NAMED <paramref name="cap"/> in its <c>hello.caps</c>? Unlike
+        /// <see cref="Supports"/>, false for an engine that named no <c>caps</c>: for what no foundation sent
+        /// before the word existed (<c>avatar.carrier</c>), which only an engine that asks for it gets.</summary>
+        public bool Names(string cap)
+        {
+            var caps = hello?.Caps;
+            return caps != null && caps.Contains(cap);
+        }
 
         /// <summary>The <c>shadow</c> word to actually send: an engine that never said <c>caps</c>
         /// gets today's behaviour unchanged (it may be old enough to REFUSE an unknown word outright);
