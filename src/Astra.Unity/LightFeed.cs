@@ -23,7 +23,8 @@ namespace Astra.Unity
     /// <c>ambientSrc</c> says which, and how OPEN the sky above her is (<c>open</c>) travels whenever
     /// it is not local, for the engine's own sky estimate;</item>
     /// <item>the LAMPS — the point and spot lights that reach her (a flashlight, a ceiling lamp), the
-    /// eight strongest where she stands, none behind a wall, each flagged HELD when it rides the
+    /// eight strongest where she stands, none behind a wall (only a lamp the game draws a shadow for
+    /// can be hidden; how much of her it reaches is eased), each flagged HELD when it rides the
     /// camera or the player — ranked unheld-first, so a carried light never bumps a bolted one out
     /// just by being brighter this instant. A lamp sent last time (unheld) keeps a slot while it
     /// still clears 70% of the weakest lamp it would have to displace, so two close lamps do not
@@ -57,6 +58,9 @@ namespace Astra.Unity
         readonly HashSet<int> lastLampIds = new HashSet<int>();
         readonly HashSet<int> newLampIds = new HashSet<int>();
         readonly Dictionary<int, float> sunVisible = new Dictionary<int, float>(); // per-light eased Visible (GetInstanceID)
+        readonly Dictionary<int, Vector2> lampReach = new Dictionary<int, Vector2>(); // per-lamp eased reach (x) and when (y)
+        readonly List<Vector2> nearest = new List<Vector2>(); // (distance, index in priority) of the lamps a wall can hide
+        readonly Vector3[] lampPoints = new Vector3[5]; // head, chest, hips and both shoulders, seen from one lamp
         readonly Vec3[] cube = new Vec3[6];
         readonly Vector3[] probeDirections =
             { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
@@ -193,7 +197,7 @@ namespace Astra.Unity
             // that call is the engine's now (it has ambientSrc and open to make it with).
             double? open = ambientSrc != "local" ? (double?)Open(chest, ignore) : null;
 
-            Lamps(chest, ignore, camera, playerRoot);
+            Lamps(chest, height, ignore, camera, playerRoot);
 
             // The cube's mean as the one ambient colour too: an engine from before the cube reads that.
             double r = 0, g = 0, b = 0;
@@ -236,6 +240,7 @@ namespace Astra.Unity
             last = null;
             lastLampIds.Clear();
             sunVisible.Clear();
+            lampReach.Clear();
             fogAt = -1;
             Compat.ClearShadowCache();
         }
@@ -566,14 +571,16 @@ namespace Astra.Unity
             return openShare;
         }
 
-        /// <summary>The eight strongest point and spot lights at her chest, none behind a wall.
+        /// <summary>The eight strongest point and spot lights at her chest, none behind a wall — a lamp
+        /// with no shadow is never hidden; one with a shadow is asked with five rays (the nearest
+        /// <see cref="MaxLampRays"/>) or one, and its reach eased over <see cref="LampEase"/>.
         /// Candidates are ranked unheld-first (by score), held ones last, so a carried light never
         /// bumps a bolted one out of the top 8 just by being brighter this instant; the fresh top 8
         /// of that order is the start. A lamp sent last time (unheld, and not already in the top 8)
         /// then displaces the weakest unheld lamp in the top 8 that is not itself an incumbent,
         /// PROVIDED it still clears 70% of that lamp's score — so two close lamps do not swap every
         /// message, but a lamp that beats an incumbent by more than 1/0.7 gets in at once.</summary>
-        void Lamps(Vector3 chest, HashSet<int> ignore, Camera camera, GameObject playerRoot)
+        void Lamps(Vector3 chest, float height, HashSet<int> ignore, Camera camera, GameObject playerRoot)
         {
             if (Time.unscaledTime > nextLampSearch)
             {
@@ -618,27 +625,53 @@ namespace Astra.Unity
                 if (weakest >= 0 && incumbent.Score >= 0.7f * priority[weakest].Score) priority[weakest] = incumbent;
             }
 
+            // The lamps a wall can hide (the game draws a shadow for them), nearest first: only the
+            // nearest few are asked with all five rays, so the cost stays the same however many
+            // lamps a room holds.
+            nearest.Clear();
+            for (int i = 0; i < priority.Count; i++)
+                if (priority[i].Light.shadows != LightShadows.None)
+                    nearest.Add(new Vector2(Vector3.Distance(priority[i].Light.transform.position, chest), i));
+            nearest.Sort((a, b) => a.x.CompareTo(b.x));
+            if (lampReach.Count > 512) lampReach.Clear(); // lamps of scenes long unloaded
+
             lamps.Clear();
             newLampIds.Clear();
             lampLight = Color.black;
             lampNotes.Clear();
-            foreach (var cand in priority)
+            for (int ci = 0; ci < priority.Count; ci++)
             {
                 if (lamps.Count == MaxLamps) break;
+                var cand = priority[ci];
                 var l = cand.Light;
                 var at = l.transform.position;
-                // A wall between it and her: rays FROM the lamp to her head and chest. Cast that way, the
-                // lamp's own fixture (a shade, a globe, the hand that holds a flashlight) cannot hide it:
-                // a ray never hits a collider it starts inside.
-                float reach = 0;
-                for (int i = 0; i < 2; i++)
+                // How much of her it reaches. A lamp that draws no shadow lights her through any wall,
+                // as it lights the player's suit: never hidden. One that does: rays FROM the lamp — cast
+                // that way, its own fixture (a shade, a globe, the hand that holds a flashlight) cannot
+                // hide it, a ray never hits a collider it starts inside — to her head, chest, hips and
+                // both shoulders for the nearest MaxLampRays lamps, to her chest alone for the rest.
+                // Eased over LampEase: two rays flipped a ceiling lamp 1 → 0 → 0.5 → 1 as she shifted a
+                // step under it, and she flickered (live check 2026-12-13).
+                int rays = 0;
+                float raw = 1;
+                if (l.shadows != LightShadows.None)
                 {
-                    var to = points[i] - at;
-                    float dist = to.magnitude;
-                    if (dist <= 1e-3f || !Compat.Shadowed(at, to / dist, dist, ignore)) reach += 0.5f;
+                    int rank = 0;
+                    while (rank < nearest.Count && (int)nearest[rank].y != ci) rank++;
+                    rays = rank < MaxLampRays ? LampPoints(at, chest, height) : 1;
+                    int lit = 0;
+                    for (int i = 0; i < rays; i++)
+                    {
+                        var to = (rays == 1 ? chest : lampPoints[i]) - at;
+                        float dist = to.magnitude;
+                        if (dist <= 1e-3f || !Compat.Shadowed(at, to / dist, dist, ignore)) lit++;
+                    }
+                    raw = lit / (float)rays;
                 }
-                if (Detail) lampNotes.Add($"'{l.name}'{(cand.Held ? " held" : "")} {Vector3.Distance(at, chest):0.0} m reach {reach:0.#}");
-                if (reach <= 0) continue;
+                float reach = EasedReach(l, raw);
+                if (Detail) lampNotes.Add($"'{l.name}'{(cand.Held ? " held" : "")} {Vector3.Distance(at, chest):0.0} m reach {reach:0.##}" +
+                                          (rays == 0 ? " (no shadow)" : $" ({raw:0.##} of {rays})"));
+                if (reach <= 0.01f) continue;
                 float d = Vector3.Distance(at, chest);
                 float window = Window(d, l.range);
                 var c = Rgb(l);
@@ -671,6 +704,40 @@ namespace Astra.Unity
             }
             lastLampIds.Clear();
             lastLampIds.UnionWith(newLampIds);
+        }
+
+        /// <summary>How many of the lamps a wall can hide are asked with all five rays (the nearest).</summary>
+        const int MaxLampRays = 4;
+
+        /// <summary>The time a lamp's reach takes to come most of the way (1 − 1/e) to a new reading, seconds.</summary>
+        const float LampEase = 0.3f;
+
+        /// <summary>Her five points as one lamp sees them, into <see cref="lampPoints"/>: head, chest, hips
+        /// (<see cref="points"/>) and both shoulders, 0.18·height off her chest along the horizontal axis
+        /// across the lamp's own direction to her (world X when it hangs straight over her). Returns 5.</summary>
+        int LampPoints(Vector3 at, Vector3 chest, float height)
+        {
+            var flat = new Vector2(chest.x - at.x, chest.z - at.z);
+            var side = flat.sqrMagnitude > 1e-6f ? new Vector3(-flat.y, 0, flat.x).normalized : Vector3.right;
+            lampPoints[0] = points[0];
+            lampPoints[1] = points[1];
+            lampPoints[2] = points[2];
+            lampPoints[3] = chest + side * (0.18f * height);
+            lampPoints[4] = chest - side * (0.18f * height);
+            return lampPoints.Length;
+        }
+
+        /// <summary>A lamp's reach eased toward what was just measured (<see cref="LampEase"/>), per lamp;
+        /// seeded with the raw value the first time a lamp is seen, or when it was not seen for a second.</summary>
+        float EasedReach(Light l, float raw)
+        {
+            int id = l.GetInstanceID();
+            float now = Time.unscaledTime;
+            float v = raw;
+            if (lampReach.TryGetValue(id, out var was) && now - was.y <= 1f)
+                v = was.x + (raw - was.x) * (1 - Mathf.Exp(-(now - was.y) / LampEase));
+            lampReach[id] = new Vector2(v, now);
+            return v;
         }
 
         /// <summary>Is this lamp carried — on the camera, or on the player's own root? No distance

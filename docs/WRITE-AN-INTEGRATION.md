@@ -339,7 +339,11 @@ mirrors.
 - `IgnoreLights(Func<Light, bool>)`: true for a light of the game that must not light her: not a lamp of
   its world, but a light it keeps for the player's own eyes (Lethal Company's night vision inside a
   building). It is then neither one of her lamps nor in the light of her fog. The `[Diagnostics] Light`
-  setting logs every lamp near her each second, with how much of her it reaches, to find such a light.
+  setting logs every lamp near her each second, with how much of her it reaches, to find such a light:
+  `(no shadow)` marks a lamp the game draws no shadow for, which lights her through any wall as it lights
+  the game's own characters; `(0.6 of 5)` is the share of her five points (head, chest, hips, shoulders)
+  a lamp with a shadow reaches. That reach is eased over 0.3 s, so a lamp does not flicker on her as she
+  steps under its edge.
 
 ### An item in her hand: `UseBones` and `HoldItem`
 
