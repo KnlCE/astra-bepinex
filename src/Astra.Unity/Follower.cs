@@ -446,7 +446,7 @@ namespace Astra.Unity
                 }
                 // Ground all the way there, no step on it taller than a stair: a spot below the rock she stands on
                 // is in sight and within the slope, and she walked off its edge to it and fell (PEAK, 2026-12-13).
-                if (!WalkableTo(f, her, ground.point))
+                if (!WalkableTo(f, feet, her, ground.point))
                 {
                     drop++;
                     continue;
@@ -466,9 +466,10 @@ namespace Astra.Unity
         }
 
         /// <summary>Whether the ground goes on from <paramref name="from"/> to <paramref name="to"/> in steps she
-        /// walks: looked for every <see cref="PathEvery"/> m, never more than <see cref="StepUp"/> above or
-        /// <see cref="FootingLaw.StepDown"/> below the ground before it.</summary>
-        static bool WalkableTo(FrameContext f, Vector3 from, Vector3 to)
+        /// walks: looked for every <see cref="PathEvery"/> m, never more than her step up above or her step down
+        /// below the ground before it — under her foot as <paramref name="feet"/> will stand on it, so a crack
+        /// between basalt columns is no drop (a thin ray falls into it).</summary>
+        static bool WalkableTo(FrameContext f, Footing feet, Vector3 from, Vector3 to)
         {
             var flat = new Vector3(to.x - from.x, 0, to.z - from.z);
             int steps = Mathf.CeilToInt(flat.magnitude / PathEvery);
@@ -476,7 +477,9 @@ namespace Astra.Unity
             for (int i = 1; i <= steps; i++)
             {
                 var at = from + flat * ((float)i / steps);
-                if (!f.GroundBelow(new Vector3(at.x, y + StepUp, at.z), StepUp + FootingLaw.StepDown, out var hit)) return false;
+                if (!f.SupportBelow(new Vector3(at.x, y + feet.StepUp, at.z), feet.StepUp + feet.StepDown, feet.Radius, out var hit,
+                        feet.SkipMovingBodies, feet.StepUp))
+                    return false;
                 y = hit.point.y;
             }
             return true;
