@@ -96,7 +96,7 @@ namespace Astra.Unity
 
         // The HDRP fog as last sent, eased toward the fog read now (BuildFog): a camera stepping into a
         // fog box changed the fog's density and colour four- to fivefold from one message to the next,
-        // and she flickered light and dark as the ship landed (live check 2026-12-13).
+        // and she flickered light and dark as the ship landed.
         double fogDensity, fogR, fogG, fogB;
         float fogAt = -1;
         /// <summary>The time the HDRP fog takes to come most of the way (1 − 1/e) to a new reading, seconds.</summary>
@@ -314,7 +314,7 @@ namespace Astra.Unity
                         // camera (Cornette-Shanks, the fog's anisotropy) times its volumetric dimmer, and
                         // the sky's probe times the fog's probe dimmer. Not the light a surface facing it
                         // returns (illuminance / π): the sun lit her fog four times too bright, and she
-                        // stood out of the storm brighter than the haze round her (live check 2026-12-13).
+                        // stood out of the storm brighter than the haze round her.
                         // Her ambient (the cube's mean = the mean radiance an isotropic fog takes) is in the
                         // picture's scale with PostExposure; the sun's intensity and the lamps' light carry
                         // DirectScale (… / π), which holds PostExposure too.
@@ -681,7 +681,7 @@ namespace Astra.Unity
                 // hide it, a ray never hits a collider it starts inside — to her head, chest, hips and
                 // both shoulders for the nearest MaxLampRays lamps, to her chest alone for the rest.
                 // Eased over LampEase: two rays flipped a ceiling lamp 1 → 0 → 0.5 → 1 as she shifted a
-                // step under it, and she flickered (live check 2026-12-13).
+                // step under it, and she flickered.
                 int rays = 0;
                 float raw = 1;
                 if (l.shadows != LightShadows.None)

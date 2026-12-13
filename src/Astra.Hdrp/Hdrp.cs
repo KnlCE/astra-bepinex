@@ -223,7 +223,12 @@ namespace Astra.Unity
             Color fogAlbedo = fog.albedo.value;
             bool volumetric = fog.enableVolumetricFog.value && hd.frameSettings.IsEnabled(FrameSettingsField.Volumetrics);
             float extent = fog.depthExtent.value;
-            if (volumetric) Boxes();
+            if (volumetric && !noBoxes)
+            {
+                // Its own class: an HDRP without Local Volumetric Fog (before 12) fails only there.
+                try { FogBoxes.Read(boxes); }
+                catch (Exception) { noBoxes = true; boxes.Clear(); }
+            }
 
             float tau = 0f;
             Color scattered = Color.black;
@@ -242,19 +247,19 @@ namespace Astra.Unity
                         Color bs = box.Albedo * box.Sigma;
                         switch (box.Blend)
                         {
-                            case LocalVolumetricFogBlendingMode.Overwrite:
+                            case (int)LocalVolumetricFogBlendingMode.Overwrite:
                                 sigma = Mathf.Lerp(sigma, box.Sigma, w);
                                 s = Color.Lerp(s, bs, w);
                                 break;
-                            case LocalVolumetricFogBlendingMode.Multiply:
+                            case (int)LocalVolumetricFogBlendingMode.Multiply:
                                 float m = Mathf.Lerp(1f, box.Sigma, w);
                                 sigma *= m;
                                 s *= m;
                                 break;
-                            case LocalVolumetricFogBlendingMode.Min:
+                            case (int)LocalVolumetricFogBlendingMode.Min:
                                 if (box.Sigma < sigma) { sigma = Mathf.Lerp(sigma, box.Sigma, w); s = Color.Lerp(s, bs, w); }
                                 break;
-                            case LocalVolumetricFogBlendingMode.Max:
+                            case (int)LocalVolumetricFogBlendingMode.Max:
                                 if (box.Sigma > sigma) { sigma = Mathf.Lerp(sigma, box.Sigma, w); s = Color.Lerp(s, bs, w); }
                                 break;
                             default: // Additive
@@ -294,7 +299,10 @@ namespace Astra.Unity
             public Color Albedo;
             public bool Invert;
             public int Priority;
-            public LocalVolumetricFogBlendingMode Blend;
+            /// <summary>Its <c>LocalVolumetricFogBlendingMode</c>, as a number: the enum is HDRP 14's, and a
+            /// field of its type would fail to load this class in an older HDRP (and with it every
+            /// reading of <c>HdrpLight</c>). The cases compare with its values, constants in this build.</summary>
+            public int Blend;
 
             /// <summary>How much of it is at <paramref name="p"/>, <paramref name="dist"/> metres from the
             /// camera: 0 outside, its face fades (fractions of its size) and its fade with distance.</summary>
@@ -318,47 +326,71 @@ namespace Astra.Unity
         }
 
         static readonly System.Collections.Generic.List<Box> boxes = new System.Collections.Generic.List<Box>();
+        static bool noBoxes;
 
-        /// <summary>The scene's active boxes, read into <see cref="boxes"/> in priority order (a higher
-        /// priority blends over a lower one).</summary>
-        static void Boxes()
+        /// <summary>The scene's Local Volumetric Fog boxes. A class of its own, so that an HDRP whose
+        /// fog boxes differ from this build's (none before 12; no priority or blending mode before 14)
+        /// loses the boxes, never the rest of <see cref="HdrpLight"/>.</summary>
+        static class FogBoxes
         {
-            RefreshLocalFogs();
-            boxes.Clear();
-            foreach (var f in localFogs)
+            static readonly System.Collections.Generic.List<LocalVolumetricFog> localFogs = new System.Collections.Generic.List<LocalVolumetricFog>();
+            static float nextFogScan;
+            static bool noBlending;
+
+            /// <summary>The active boxes into <paramref name="into"/>, in priority order (a higher
+            /// priority blends over a lower one).</summary>
+            public static void Read(System.Collections.Generic.List<Box> into)
             {
-                if (f == null || !f.isActiveAndEnabled) continue;
-                var p = f.parameters;
-                boxes.Add(new Box
+                RefreshLocalFogs();
+                into.Clear();
+                foreach (var f in localFogs)
                 {
-                    Centre = f.transform.position,
-                    Half = p.size * 0.5f,
-                    Inverse = Quaternion.Inverse(f.transform.rotation),
-                    Sigma = 1f / Mathf.Max(p.meanFreePath, 0.01f),
-                    Albedo = p.albedo,
-                    PositiveFade = p.positiveFade,
-                    NegativeFade = p.negativeFade,
-                    Invert = p.invertFade,
-                    FadeStart = p.distanceFadeStart,
-                    FadeEnd = p.distanceFadeEnd,
-                    Priority = p.priority,
-                    Blend = p.blendingMode,
-                });
+                    if (f == null || !f.isActiveAndEnabled) continue;
+                    var p = f.parameters;
+                    // HDRP 14 blends boxes by priority and mode; an older one only adds them up.
+                    int priority = 0, blend = (int)LocalVolumetricFogBlendingMode.Additive;
+                    if (!noBlending)
+                    {
+                        try { Blending(p, out priority, out blend); }
+                        catch (Exception) { noBlending = true; priority = 0; blend = (int)LocalVolumetricFogBlendingMode.Additive; }
+                    }
+                    into.Add(new Box
+                    {
+                        Centre = f.transform.position,
+                        Half = p.size * 0.5f,
+                        Inverse = Quaternion.Inverse(f.transform.rotation),
+                        Sigma = 1f / Mathf.Max(p.meanFreePath, 0.01f),
+                        Albedo = p.albedo,
+                        PositiveFade = p.positiveFade,
+                        NegativeFade = p.negativeFade,
+                        Invert = p.invertFade,
+                        FadeStart = p.distanceFadeStart,
+                        FadeEnd = p.distanceFadeEnd,
+                        Priority = priority,
+                        Blend = blend,
+                    });
+                }
+                into.Sort((a, b) => a.Priority.CompareTo(b.Priority));
             }
-            boxes.Sort((a, b) => a.Priority.CompareTo(b.Priority));
-        }
 
-        static readonly System.Collections.Generic.List<LocalVolumetricFog> localFogs = new System.Collections.Generic.List<LocalVolumetricFog>();
-        static float nextFogScan;
+            /// <summary>A box's priority and blending mode, HDRP 14's: in an older HDRP this method fails
+            /// to compile at its call, inside <see cref="Read"/>'s catch, and the boxes add up.</summary>
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            static void Blending(LocalVolumetricFogArtistParameters p, out int priority, out int blend)
+            {
+                priority = p.priority;
+                blend = (int)p.blendingMode;
+            }
 
-        /// <summary>The scene's Local Volumetric Fog boxes, rescanned every 2 s (a box can appear with a
-        /// weather change or a level load).</summary>
-        static void RefreshLocalFogs()
-        {
-            if (Time.unscaledTime < nextFogScan) return;
-            nextFogScan = Time.unscaledTime + 2f;
-            localFogs.Clear();
-            localFogs.AddRange(UnityEngine.Object.FindObjectsOfType<LocalVolumetricFog>());
+            /// <summary>The scene's Local Volumetric Fog boxes, rescanned every 2 s (a box can appear with
+            /// a weather change or a level load).</summary>
+            static void RefreshLocalFogs()
+            {
+                if (Time.unscaledTime < nextFogScan) return;
+                nextFogScan = Time.unscaledTime + 2f;
+                localFogs.Clear();
+                localFogs.AddRange(UnityEngine.Object.FindObjectsOfType<LocalVolumetricFog>());
+            }
         }
     }
 }
