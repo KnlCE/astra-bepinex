@@ -200,8 +200,11 @@ namespace Astra.Unity
             // local boxes): the densest wins.
             float meanFreePath = float.PositiveInfinity;
             Color albedo = Color.black;
-            var stack = VolumeManager.instance?.stack;
-            var fog = stack?.GetComponent<UnityEngine.Rendering.HighDefinition.Fog>();
+            // The CAMERA's own volume stack: HDRP updates only each camera's
+            // (HDCamera.UpdateVolumeAndPhysicalParameters → VolumeManager.Update(volumeStack, …)), never
+            // the shared VolumeManager.instance.stack, which held stale values — in Lethal Company the
+            // mean free path of a volume whose Fog is switched off. No camera: no global fog, as no boxes.
+            var fog = cam != null ? HDCamera.GetOrCreate(cam).volumeStack?.GetComponent<UnityEngine.Rendering.HighDefinition.Fog>() : null;
             if (fog != null && fog.active && fog.enabled.value)
             {
                 meanFreePath = fog.meanFreePath.value;
