@@ -102,6 +102,7 @@ namespace Astra.Sdk
         internal IPathHint PathHint;
         internal Func<Light> Sun;
         internal float? LookFloor, LookCeiling;
+        internal Func<Light, bool> LightsIgnored;
         internal readonly List<Action<FrameContext>> FrameHandlers = new List<Action<FrameContext>>();
         /// <summary>What this game sends: the foundation's measured two, then <see cref="DeclareParam"/>'s.</summary>
         internal readonly ParamDeclarations Declared = new ParamDeclarations(ParamDecl.Speed, ParamDecl.Airborne);
@@ -204,13 +205,28 @@ namespace Astra.Sdk
         /// This game's taste for her light: the band the engine holds it in — how dim she gets where
         /// the game's light says darkness (<paramref name="floor"/>, the engine's default 0.20) and
         /// the brightest she approaches (<paramref name="ceiling"/>, default 1.40), as multiples of
-        /// her albedo (the engine bounds them to 0.05..0.40 and 0.8..2.0). Set it only where a look
-        /// at the game asks: a game whose dark is darker than most wants a lower floor.
+        /// her albedo (bounded to 0.01..0.40 and 0.8..2.0; an engine from before 0.01 holds the floor at
+        /// 0.05 itself). Set it only where a look at the game asks: a game whose dark is darker than
+        /// most wants a lower floor. Below 0.05 the integration answers for its light being honest:
+        /// wherever the game lights her and the light this foundation reads says otherwise, she goes black.
         /// </summary>
         public GameIntegration UseLook(float floor, float ceiling = 1.40f)
         {
             LookFloor = floor;
             LookCeiling = ceiling;
+            return this;
+        }
+
+        /// <summary>
+        /// Lights of this game that must not light her: true for a light she should not get. A game's
+        /// light that is not a lamp in its world (Lethal Company's night vision, a dim light the game keeps
+        /// on its player inside a building so the walls are faintly seen) lit her brighter than the walls
+        /// it is meant for. Asked of each point and spot light near her, every light message; a throw
+        /// switches the integration off, as any of its callbacks.
+        /// </summary>
+        public GameIntegration IgnoreLights(Func<Light, bool> ignore)
+        {
+            LightsIgnored = ignore;
             return this;
         }
 
@@ -284,6 +300,23 @@ namespace Astra.Sdk
         public bool Airborne;
         /// <summary>Has she been placed in the world yet? Until then nothing is drawn.</summary>
         public bool Placed;
+        /// <summary>
+        /// Optional: what she stands on that moves — a ship, a lift, a cart (null = the world). Set it while
+        /// she is on it. Her motion is then measured against it: her <c>speed</c> is her walk on its floor,
+        /// not its flight, and her hair and clothes feel only her own steps, not its landing (an engine
+        /// that names <c>carrier</c>). The brain still moves her with it
+        /// (<see cref="FrameContext.Carried"/> says how far): the foundation only measures.
+        /// <para>Taking one, leaving it or switching to another is a cut (<see cref="Cut"/>) by itself.</para>
+        /// </summary>
+        public Transform Carrier;
+
+        internal bool cut;
+
+        /// <summary>Her next placement is no motion: she was put somewhere at once (a puff, a seat out of
+        /// sight). Her hair and clothes keep their shape instead of swinging from the jump. The stock
+        /// follower's teleport and <see cref="Footing.Put"/> say it themselves; a jump of over 3 m in a
+        /// frame, a carrier taken or left and frames she was not drawn count as one too.</summary>
+        public void Cut() => cut = true;
     }
 
     /// <summary>A brain: decides, every frame, where she stands (<see cref="FrameContext.Her"/>).</summary>
@@ -313,6 +346,11 @@ namespace Astra.Sdk
         public PlayerInfo? Player { get; internal set; }
         /// <summary>Where she is; a brain writes it.</summary>
         public Her Her { get; }
+        /// <summary>How far her <see cref="Her.Carrier"/> moved the point she stood on since the last frame
+        /// (its turn included): what a brain moves her by to keep her on it, and what
+        /// <see cref="Footing.Step"/> takes as <c>carried</c>. Zero with no carrier, and the frame one is
+        /// taken, left or switched.</summary>
+        public Vector3 Carried { get; internal set; }
         /// <summary>Her animation set's parameters beyond the two the foundation measures itself
         /// (<c>speed</c> from her motion, <c>airborne</c> from <see cref="Her.Airborne"/>): RAW FACTS
         /// only — <c>climbing = true</c>, never <c>animation = "climb"</c>. Cleared every frame.</summary>
@@ -341,6 +379,21 @@ namespace Astra.Sdk
         /// <summary>Walkable ground below a point (a surface facing up, within <paramref name="reach"/>).</summary>
         public bool GroundBelow(Vector3 point, float reach, out RaycastHit hit) =>
             Raycast(point, Vector3.down, reach, out hit) && hit.normal.y > 0.5f;
+
+        /// <summary>
+        /// The ground a FOOT stands on at <paramref name="point"/>, within <paramref name="reach"/> below it:
+        /// walkable ground (facing up) under the foot's centre — unless there it is a hole deeper than
+        /// <paramref name="stepUp"/> below the ground around it, or none: then the highest walkable face
+        /// under a disc of <paramref name="radius"/>. Unlike <see cref="GroundBelow"/>'s one thin ray, a crack
+        /// narrower than the disc is no hole (PEAK's basalt columns, 2026-12-12); beside a kerb lower than a
+        /// step she still stands on the ground under her. The hit's point and normal are the face's own.
+        /// <paramref name="skipMovingBodies"/>: a body the physics moves (a rigidbody that is not kinematic:
+        /// a crate, a ragdoll) is no ground — off by default (a ship's deck, a cart are such bodies).
+        /// <see cref="Footing"/> keeps her on it.
+        /// </summary>
+        public bool SupportBelow(Vector3 point, float reach, float radius, out RaycastHit hit,
+            bool skipMovingBodies = false, float stepUp = FootingLaw.StepUp) =>
+            Astra.Unity.Compat.Support(point, radius, reach, GroundMask, Ignore, 0.5f, stepUp, skipMovingBodies, out hit);
 
         /// <summary>
         /// A spot about <paramref name="distance"/> from <paramref name="feet"/> where she can stand:

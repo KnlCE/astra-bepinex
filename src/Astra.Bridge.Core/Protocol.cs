@@ -177,12 +177,20 @@ namespace Astra.Bridge
         public Vec3 Fwd;
         /// <summary>Optional: completes the basis (a tilted seat tilts her). Null keeps her upright.</summary>
         public Vec3? Up;
-        /// <summary>Optional: m/s.</summary>
+        /// <summary>Optional: m/s — her OWN motion: on a <see cref="Carrier"/>, relative to it.</summary>
         public Vec3? Vel;
         /// <summary>Optional: a VRM humanoid bone (<c>"hips"</c>…) or <c>"feet"</c> (the default).</summary>
         public string Anchor;
         /// <summary>Her size in the game's world, 0.05..20; 0 = leave it out (1).</summary>
         public double Scale;
+        /// <summary>Optional, only to an engine whose <c>caps</c> list <c>carrier</c>: the origin of what she
+        /// stands on that moves (a ship, a lift), in the axes of <see cref="Pos"/>. Her springs feel only how
+        /// <c>Pos − Carrier</c> changes, not the carrier's own motion. Null: she stands on the world.</summary>
+        public Vec3? Carrier;
+        /// <summary>Only to an engine whose <c>caps</c> list <c>carrier</c>: her motion since the last
+        /// <c>avatar</c> is no motion — a teleport, a puff, a carrier taken or left, frames she was not sent.
+        /// Her springs keep their shape instead of feeling the jump.</summary>
+        public bool Cut;
     }
 
     /// <summary>
@@ -363,6 +371,7 @@ namespace Astra.Bridge
             if (!p.Pos.IsFinite || !Direction(p.Fwd)) return Reject("avatar: a non-finite position or a zero facing");
             if (p.Up.HasValue && !Direction(p.Up.Value)) return Reject("avatar: a non-finite or zero up");
             if (p.Vel.HasValue && !p.Vel.Value.IsFinite) return Reject("avatar: a non-finite velocity");
+            if (p.Carrier.HasValue && !p.Carrier.Value.IsFinite) return Reject("avatar: a non-finite carrier");
             if (p.Scale != 0 && !(p.Scale >= 0.05 && p.Scale <= 20)) return Reject($"avatar: scale {p.Scale} is outside 0.05..20");
             if (parameters != null && !parameters.AllFinite()) return Reject("avatar: a non-finite parameter");
             var w = Begin("avatar").Num("id", 0).Vec("pos", p.Pos).Vec("fwd", p.Fwd);
@@ -370,6 +379,8 @@ namespace Astra.Bridge
             if (p.Vel.HasValue) w.Vec("vel", p.Vel.Value);
             if (!string.IsNullOrEmpty(p.Anchor)) w.Str("anchor", p.Anchor);
             if (p.Scale != 0) w.Num("scale", p.Scale);
+            if (p.Carrier.HasValue) w.Vec("carrier", p.Carrier.Value);
+            if (p.Cut) w.Bool("cut", true);
             if (parameters != null && parameters.Count > 0) parameters.Write(w, "params");
             return End(w);
         }
@@ -549,7 +560,7 @@ namespace Astra.Bridge
             {
                 var lk = look.Value;
                 if (!Vec3.Finite(lk.Floor) || !Vec3.Finite(lk.Ceiling)) return Reject("light: a non-finite look");
-                double floor = Math.Max(0.05, Math.Min(0.40, lk.Floor)), ceiling = Math.Max(0.8, Math.Min(2.0, lk.Ceiling));
+                double floor = Math.Max(0.01, Math.Min(0.40, lk.Floor)), ceiling = Math.Max(0.8, Math.Min(2.0, lk.Ceiling));
                 w.Open("look").Num("floor", floor).Num("ceiling", ceiling).Close();
             }
             if (fog.HasValue)

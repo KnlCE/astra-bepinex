@@ -89,6 +89,17 @@ public class JsonAndMessagesTests
     }
 
     [Fact]
+    public void an_avatar_on_a_carrier_names_it_and_a_cut_says_so()
+    {
+        var p = new Placement { Pos = new Vec3(1, 0, 2), Fwd = new Vec3(0, 0, 1), Carrier = new Vec3(-17.5, 4, 16), Cut = true };
+        Assert.Equal("{\"t\":\"avatar\",\"id\":0,\"pos\":[1,0,2],\"fwd\":[0,0,1],\"carrier\":[-17.5,4,16],\"cut\":true}", Messages.Avatar(p));
+        p.Cut = false;
+        Assert.EndsWith("\"carrier\":[-17.5,4,16]}", Messages.Avatar(p));
+        p.Carrier = new Vec3(double.NaN, 0, 0); // a broken carrier refuses the placement, never sends NaN
+        Assert.Null(Messages.Avatar(p));
+    }
+
+    [Fact]
     public void a_parameter_set_again_replaces_its_value_in_place()
     {
         var ps = new ParamSet().Set("speed", 1).Set("airborne", true).Set("speed", 2);
@@ -148,6 +159,18 @@ public class JsonAndMessagesTests
             "\"lamps\":[{\"pos\":[1,2,3],\"range\":8,\"color\":[1,1,1],\"intensity\":5,\"held\":true}]," +
             "\"look\":{\"floor\":0.1,\"ceiling\":1.5}}",
             json);
+    }
+
+    /// <summary>`look`: the floor goes down to 0.01 (a game as dark as Lethal Company's), never under it,
+    /// never over 0.40; the ceiling stays within 0.8..2.0.</summary>
+    [Fact]
+    public void a_look_floor_goes_down_to_a_hundredth_and_no_further()
+    {
+        string Look(double floor, double ceiling) =>
+            Messages.Light(null, new Vec3(0.2, 0.2, 0.2), null, null, null, null, null, new Look { Floor = floor, Ceiling = ceiling });
+        Assert.Contains("\"look\":{\"floor\":0.02,\"ceiling\":1.4}", Look(0.02, 1.4));
+        Assert.Contains("\"look\":{\"floor\":0.01,\"ceiling\":0.8}", Look(0.001, 0.1));
+        Assert.Contains("\"look\":{\"floor\":0.4,\"ceiling\":2}", Look(0.9, 9));
     }
 
     /// <summary>The two older overloads bind unchanged and still write exactly today's JSON — the new

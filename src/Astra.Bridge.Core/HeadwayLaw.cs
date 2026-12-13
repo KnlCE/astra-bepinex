@@ -50,6 +50,10 @@ namespace Astra.Bridge
         readonly float[] spans = new float[Kept], meants = new float[Kept], mades = new float[Kept];
         int newest = -1, count;
         float span, meant, made; // the bucket being filled
+        // What she stands on that moves her (Astra.Sdk.Her.Carrier, by its id; 0 = the ground), and
+        // whether it moved her this frame.
+        int carrier;
+        bool carried;
 
         /// <summary>Start counting again: a teleport, a frame another brain had her, her errand changed.</summary>
         internal void Reset()
@@ -59,13 +63,33 @@ namespace Astra.Bridge
             span = meant = made = 0;
         }
 
+        /// <summary>
+        /// What she stands on this frame: <paramref name="carrier"/> is its id (<c>Her.Carrier</c>; 0 = the
+        /// ground), <paramref name="moving"/> whether it moved her since the last frame. Asked before
+        /// <see cref="Add"/>, every frame.
+        /// <para>A frame it moved her is not counted: its floor and walls moved under her (the game may move
+        /// their colliders later in the frame), so how far her steps got her says nothing of being held up —
+        /// a ship that lands would otherwise puff her out of it. On one that stands still she counts as on
+        /// the ground: a parked ship's room can hold her up like any other. A new carrier, or none any more,
+        /// starts the count again: what held her up before it was somewhere else.</para>
+        /// </summary>
+        internal void On(int carrier, bool moving)
+        {
+            if (carrier != this.carrier)
+            {
+                this.carrier = carrier;
+                Reset();
+            }
+            carried = carrier != 0 && moving;
+        }
+
         /// <summary>One frame: how fast she wanted to go (<paramref name="want"/>), her gait's step
         /// (<paramref name="stepX"/>, <paramref name="stepZ"/>: her velocity × dt) and where it took her
         /// (<paramref name="movedX"/>, <paramref name="movedZ"/>: after the colliders, before any part of it
-        /// she gave up on purpose).</summary>
+        /// she gave up on purpose). Not counted while a carrier moves her (<see cref="On"/>).</summary>
         internal void Add(float dt, float want, float stepX, float stepZ, float movedX, float movedZ)
         {
-            if (dt <= 0) return;
+            if (dt <= 0 || carried) return;
             if (want < Meaning)
             {
                 Reset();

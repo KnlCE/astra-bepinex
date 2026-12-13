@@ -107,6 +107,10 @@ namespace Astra.Unity
                 parameters.Clear();
                 parameters.Set(ParamDecl.Speed.Name, new Vector3(velocity.x, 0, velocity.z).magnitude).Set(ParamDecl.Airborne.Name, her.Airborne);
                 parameters.MergeFrom(frame.Params);
+                // Her carrier and a cut go only to an engine that named "carrier". A placement after frames
+                // that sent none (hidden, not placed) is a cut too: what she moved meanwhile is no swing.
+                bool carriers = link.Names("carrier");
+                bool cut = cutOwed || Time.frameCount - placedFrame > 1;
                 Send(Messages.Avatar(new Placement
                 {
                     Pos = Wire.Of(her.Position),
@@ -115,7 +119,11 @@ namespace Astra.Unity
                     Vel = Wire.Of(velocity),
                     Anchor = her.Anchor,
                     Scale = scale,
+                    Carrier = carriers && carrierAt.HasValue ? Wire.Of(carrierAt.Value) : (Vec3?)null,
+                    Cut = carriers && cut,
                 }, parameters));
+                cutOwed = false;
+                placedFrame = Time.frameCount;
                 SendCamera(cam); // LAST: it commits the frame
                 lastSent = Time.unscaledTime;
             });

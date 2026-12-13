@@ -254,6 +254,7 @@ A brain is an `IBrain` with one method, `Step(FrameContext f)`, called every fra
 | `Follow` | the follow settings in effect (`KeepDistance`, `FollowStart`, `TeleportDistance`, `MaxSpeed`, `RoamRadius`) |
 | `GroundMask` | the layers she walks on |
 | `Raycast`, `CapsuleCast`, `GroundBelow` | physics queries that skip the player's own colliders and triggers |
+| `SupportBelow(point, reach, radius, out hit)` | the ground a foot stands on: under its centre, or where that is a hole deeper than a step, the highest walkable face under a disc (a crack narrower than it is no hole); `skipMovingBodies` leaves out bodies the physics moves |
 | `TrySpotNear(feet, forward, distance, out spot)` | a place to stand about `distance` from the feet: in front at a side first, then the sides, then straight ahead, then behind; false when there is none |
 | `Hold(lookAt)` | stay where she is under gravity, turned toward `lookAt` |
 
@@ -265,10 +266,26 @@ A brain is an `IBrain` with one method, `Step(FrameContext f)`, called every fra
 | `Anchor` | which of her points `Position` names: a VRM humanoid bone such as `"hips"`, or `"feet"` (null) |
 | `Airborne` | off the ground: a raw fact for her animations |
 | `Placed` | has she been placed yet? Nothing is drawn until she is |
+| `Carrier` | optional: what she stands on that moves (a ship, a lift, a cart); null is the world |
+| `Cut()` | her next placement is no motion: she was put somewhere at once |
 
 A seat in a vehicle is `Her.Anchor = "hips"`, `Her.Up` set to the seat's up, and
 `Cues.Play("seat")`. PEAK's `MountainBrain` is a full example: she waits under a wall while you
 climb and leaps up after you.
+
+**On something that moves.** While she stands on a ship, a lift or a cart, set `Her.Carrier` to its
+transform, and null when she steps off. Her motion is then measured against it. Her `speed` is her walk
+on its floor, so she does not run on the spot while the ship flies. Her hair and clothes feel only her
+own steps, not its landing (with an engine that supports it). The stock follower's held-up rule
+(`UsePathHint` below) does not count the frames it moves her. The foundation only measures. Your brain
+still moves her with it: `f.Carried` is how far it moved the point she stood on since the last frame
+(its turn included), and `Footing.Step` takes it as `carried`. Taking a carrier, leaving it or switching
+to another is a cut by itself.
+
+**Put somewhere at once.** When your brain moves her in one go (a puff into a seat, out of sight to a
+door), call `Her.Cut()`. Her hair then keeps its shape instead of swinging from the jump. `Footing.Put`
+and the stock follower's teleport call it themselves. A jump of over 3 m in one frame, and the first
+frame she is drawn after frames she was not, count as a cut too.
 
 ### How she walks: `Gait`
 
@@ -289,6 +306,27 @@ if (gait.Speed > 0.05f)
 `Step(want, dt)` takes the velocity she wants instead of a place; `ArriveSpeed(left)` is the speed
 to slow into a stop `left` on; `Stop()` stands her still at once (a teleport, a seat). Only the
 horizontal plane is the gait's: her height (ground, gravity, a fall) stays the brain's.
+
+### Her height: `Footing`
+
+The gait moves her across; `Footing` keeps her height, as the stock follower's own does: on the
+ground under her foot, a stair up (`StepUp`, 0.45) or down (`StepDown`, 0.6) at once, past that a fall
+with gravity until she lands, `Her.Airborne` once she has fallen 0.12 s. Keep one per body she has
+(a carry and a brain each keep their own) and `Reset()` it when another brain had her.
+
+```csharp
+readonly Footing feet = new Footing();
+// every frame, after your step across:
+feet.Step(f, next, gait.Direction);   // next.y: your path's height, kept only where there is no ground within LookDown (30)
+if (!feet.Airborne) TryTakeTheItem(); // never mid-fall; feet.Landed: she came down this frame
+// she comes out somewhere (a door, a spot out of sight, a teleport): on the ground there at once
+feet.Put(f, door, inward);
+```
+
+`HoldWithoutGround = false` lets her fall where there is nothing below at all (the follower, which
+puts her back near the player after 3 s in the air). `Step`'s `carried` is how far what she stands on
+moved her this frame (a ship: `f.Carried` while `Her.Carrier` is set): added first, so its rise is never
+her fall. `Put` is a cut (`Her.Cut()`).
 
 ### The way round walls: `UsePathHint`
 
@@ -329,13 +367,23 @@ camera's picture reprojected into that view, so a camera looking roughly where t
 her right. URP games only, for now. Content Warning's integration uses it for the video camera and
 mirrors.
 
-### Light: `UseSun` and `UseLook`
+### Light: `UseSun`, `UseLook` and `IgnoreLights`
 
 - `UseSun(Func<Light>)`: the light that is this game's sun (null: no sun now). The default is the
   scene's sun, else its brightest directional light.
 - `UseLook(floor, ceiling = 1.40f)`: the band her light is held in. Lower the floor for a game whose
-  dark is darker than most (Lethal Company uses `UseLook(floor: 0.10f)`). The engine bounds the floor
-  to 0.05–0.40 and the ceiling to 0.8–2.0. Set it only after looking at her in the game.
+  dark is darker than most (Lethal Company uses `UseLook(floor: 0.05f)`). The floor is bounded to 0.01–0.40
+  (an older engine holds it at 0.05 itself) and the ceiling to 0.8–2.0. Set it only after looking at her in
+  the game. Below 0.05 your integration answers for its light being honest: where the game lights her and
+  the light the foundation reads says darkness, she goes black.
+- `IgnoreLights(Func<Light, bool>)`: true for a light of the game that must not light her: not a lamp of
+  its world, but a light it keeps for the player's own eyes (Lethal Company's night vision inside a
+  building). It is then neither one of her lamps nor in the light of her fog. The `[Diagnostics] Light`
+  setting logs every lamp near her each second, with how much of her it reaches, to find such a light:
+  `(no shadow)` marks a lamp the game draws no shadow for, which lights her through any wall as it lights
+  the game's own characters; `(0.6 of 5)` is the share of her five points (head, chest, hips, shoulders)
+  a lamp with a shadow reaches. That reach is eased over 0.3 s, so a lamp does not flicker on her as she
+  steps under its edge.
 
 ### An item in her hand: `UseBones` and `HoldItem`
 
@@ -581,8 +629,8 @@ set's default. `Params` is cleared every frame, so set every fact every frame.
 - **Names** are identifiers of at most 32 characters. The published integrations use snake_case:
   `climbing` (PEAK); `fear`, `inside`, `in_ship`, `crouching`, `ladder`, `underwater` (Lethal
   Company); `crouching`, `sprinting`, `in_bell`, `upside_down` (Content Warning).
-- **`speed` and `airborne` are measured by the foundation** from her own motion and `Her.Airborne`.
-  Do not send them.
+- **`speed` and `airborne` are measured by the foundation** from her own motion (on a `Her.Carrier`,
+  against it) and `Her.Airborne`. Do not send them.
 - **Send facts no pack uses yet.** The engine remembers a parameter her set does not declare; when a
   pack that declares it becomes active, it starts from your last value. When the game lets her go,
   every parameter returns to its default.

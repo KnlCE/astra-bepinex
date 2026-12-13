@@ -101,7 +101,20 @@ namespace Astra.Unity
 #if !IL2CPP
         static readonly Dictionary<int, Component> dimmerComponent = new Dictionary<int, Component>();
         static readonly Dictionary<int, PropertyInfo> dimmerProperty = new Dictionary<int, PropertyInfo>();
+        static readonly Dictionary<int, PropertyInfo> volumetricProperty = new Dictionary<int, PropertyInfo>();
 #endif
+
+        /// <summary>HDRP's per-light multiplier of what the light gives the volumetric fog
+        /// (<c>HDAdditionalLightData.volumetricDimmer</c>) — the fog's, where <see cref="LightDimmer"/> is
+        /// the surfaces'. 1 where there is none, and always under IL2CPP, as <see cref="LightDimmer"/>.</summary>
+        public static float VolumetricDimmer(Light l)
+        {
+#if IL2CPP
+            return 1f;
+#else
+            return HdLightFloat(l, "volumetricDimmer", volumetricProperty);
+#endif
+        }
 
         /// <summary>HDRP's own per-light multiplier (<c>HDAdditionalLightData.lightDimmer</c>), read
         /// by reflection so this assembly never references the HDRP package; 1 where there is none (no
@@ -112,6 +125,14 @@ namespace Astra.Unity
 #if IL2CPP
             return 1f;
 #else
+            return HdLightFloat(l, "lightDimmer", dimmerProperty);
+#endif
+        }
+
+#if !IL2CPP
+        /// <summary>A float property of the light's <c>HDAdditionalLightData</c>; 1 where there is none.</summary>
+        static float HdLightFloat(Light l, string name, Dictionary<int, PropertyInfo> properties)
+        {
             if (l == null) return 1f;
             int id = l.GetInstanceID();
             if (!dimmerComponent.TryGetValue(id, out var comp))
@@ -122,18 +143,18 @@ namespace Astra.Unity
                     comp = c;
                     break;
                 }
-                if (dimmerComponent.Count > 4096) { dimmerComponent.Clear(); dimmerProperty.Clear(); }
+                if (dimmerComponent.Count > 4096) { dimmerComponent.Clear(); dimmerProperty.Clear(); volumetricProperty.Clear(); }
                 dimmerComponent[id] = comp; // null cached too: no HDAdditionalLightData on this light
             }
             if (comp == null) return 1f;
-            if (!dimmerProperty.TryGetValue(id, out var prop))
+            if (!properties.TryGetValue(id, out var prop))
             {
-                prop = comp.GetType().GetProperty("lightDimmer");
-                dimmerProperty[id] = prop;
+                prop = comp.GetType().GetProperty(name);
+                properties[id] = prop;
             }
             return prop != null && prop.PropertyType == typeof(float) ? (float)prop.GetValue(comp, null) : 1f;
-#endif
         }
+#endif
 
         /// <summary>The nearest hit along a ray, skipping colliders in <paramref name="ignore"/> and triggers.</summary>
         public static bool Raycast(Vector3 origin, Vector3 dir, float distance, int mask, HashSet<int> ignore, out RaycastHit nearest)
@@ -147,6 +168,94 @@ namespace Astra.Unity
         {
             int n = Physics.CapsuleCastNonAlloc(p1, p2, radius, dir, PhysicsQuery.Hits, distance, mask, QueryTriggerInteraction.Ignore);
             return Nearest(n, ignore, out nearest);
+        }
+
+        // The sphere's hits, copied out of PhysicsQuery.Hits: reading a face again casts into that buffer.
+        // Then, in place, the walkable faces read again, and their heights for FootingLaw.Choose.
+        static readonly RaycastHit[] supports = new RaycastHit[32];
+        static readonly float[] heights = new float[32];
+
+        /// <summary>
+        /// The ground a foot stands on at <paramref name="top"/>, within <paramref name="reach"/> below it
+        /// (a surface facing up: <c>normal.y</c> above <paramref name="minUp"/>). Under the foot's centre
+        /// first, by a ray — unless there it is a hole deeper than <paramref name="climbOut"/> below the ground
+        /// around it, or no ground at all: then the highest walkable face under a disc of
+        /// <paramref name="radius"/> (a sphere swept down), so a crack narrower than the disc is no hole
+        /// (PEAK's basalt columns, 2026-12-12: a thin ray fell between them). The centre wins otherwise, so
+        /// beside a kerb or a crate lower than a step she stands on the ground under her, not on the kerb's
+        /// edge a disc away. Where the sphere meets an EDGE its normal points from the edge to its centre,
+        /// not up the face (a column's rim read as a wall): each face it met is read again by a short ray
+        /// straight down there, and that ray's hit (the face's own point and normal) is what is returned.
+        /// A face above <paramref name="top"/> never is (a crate's edge the sphere's rim grazed: the choice is
+        /// <c>FootingLaw.Choose</c>, tested in Core).
+        /// <paramref name="skipMovingBodies"/>: a body the physics moves (a rigidbody that is not kinematic:
+        /// a crate, a ragdoll) is no ground — off by default, since a ship's deck or a cart is one.
+        /// </summary>
+        public static bool Support(Vector3 top, float radius, float reach, int mask, HashSet<int> ignore, float minUp,
+            float climbOut, bool skipMovingBodies, out RaycastHit best)
+        {
+            // Under the centre: the nearest hit straight down that counts, if it faces up.
+            int n = Physics.RaycastNonAlloc(top, Vector3.down, PhysicsQuery.Hits, reach, mask, QueryTriggerInteraction.Ignore);
+            bool centre = false;
+            var under = default(RaycastHit);
+            for (int i = 0; i < n; i++)
+            {
+                var h = PhysicsQuery.Hits[i];
+                if (!Counts(h, ignore, skipMovingBodies) || (centre && h.distance >= under.distance)) continue;
+                under = h;
+                centre = true;
+            }
+            centre &= under.normal.y > minUp;
+
+            // Under the disc: the highest face that faces up.
+            best = default;
+            var start = top + Vector3.up * radius;
+            n = Physics.SphereCastNonAlloc(start, radius, Vector3.down, PhysicsQuery.Hits, reach, mask, QueryTriggerInteraction.Ignore);
+            int kept = 0;
+            for (int i = 0; i < n && kept < supports.Length; i++)
+            {
+                var h = PhysicsQuery.Hits[i];
+                if (Counts(h, ignore, skipMovingBodies)) supports[kept++] = h;
+            }
+            int found = 0;
+            for (int i = 0; i < kept; i++)
+            {
+                var h = supports[i];
+                var face = h;
+                // Off the sphere's centre toward the edge it met, a centimetre into the face, from just above.
+                var centreAt = start + Vector3.down * h.distance;
+                var outward = new Vector3(h.point.x - centreAt.x, 0, h.point.z - centreAt.z);
+                outward = outward.sqrMagnitude > 1e-8f ? outward.normalized * 0.01f : Vector3.zero;
+                int m = Physics.RaycastNonAlloc(h.point + outward + Vector3.up * 0.05f, Vector3.down, PhysicsQuery.Hits, 0.15f, mask, QueryTriggerInteraction.Ignore);
+                for (int j = 0; j < m; j++)
+                {
+                    var r = PhysicsQuery.Hits[j];
+                    if (r.collider != h.collider || (r.distance <= 0f && r.point == Vector3.zero)) continue;
+                    face = r;
+                    break;
+                }
+                if (face.normal.y <= minUp) continue;
+                // In place: found <= i, so no hit still to be read is overwritten.
+                supports[found] = face;
+                heights[found++] = face.point.y;
+            }
+
+            // The centre, unless it is a hole she could not step out of; never a face above the foot.
+            int pick = Astra.Bridge.FootingLaw.Choose(top.y, climbOut, centre ? under.point.y : float.NaN, heights, found);
+            if (pick == Astra.Bridge.FootingLaw.Centre) best = under;
+            else if (pick >= 0) best = supports[pick];
+            return pick != Astra.Bridge.FootingLaw.Nothing;
+        }
+
+        // Started inside it (distance 0, no point): a wall she stands against, not ground below.
+        static bool Counts(RaycastHit h, HashSet<int> ignore, bool skipMovingBodies)
+        {
+            var c = h.collider;
+            if (c == null || ignore.Contains(c.GetInstanceID())) return false;
+            if (h.distance <= 0f && h.point == Vector3.zero) return false;
+            if (!skipMovingBodies) return true;
+            var body = h.rigidbody;
+            return body == null || body.isKinematic;
         }
 
         static bool Nearest(int n, HashSet<int> ignore, out RaycastHit nearest)
