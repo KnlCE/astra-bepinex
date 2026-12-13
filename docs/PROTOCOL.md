@@ -1,6 +1,6 @@
 # The Astra game bridge protocol
 
-> This page is synced from the engine's BRIDGE.md on 2026-12-08. The engine that implements the
+> This page is synced from the engine's BRIDGE.md on 2026-12-13. The engine that implements the
 > protocol (astra-avatar-engine) keeps the source of truth; `tools/check-protocol-sync.sh` compares
 > this copy with it whenever the engine is checked out beside this repository.
 
@@ -21,7 +21,7 @@ whose reply lists `capture-live` — each `{"t":"capture","inbox":…}`; the fou
 `capture` in its `caps`), an integration's `CaptureWhile` writes `.vrma` takes there and sends
 `clip_ready` (`src/Astra.Bridge.Core/Capture`).
 
-**Her carrier, ahead of the engine (foundation side).** Only to an engine whose reply's `caps` NAMES
+**Her carrier (foundation side).** Only to an engine whose reply's `caps` NAMES
 `carrier` (an engine that names no `caps` gets neither field), `avatar` carries two optional fields:
 
 - `carrier: [x,y,z]`: while an integration sets `Her.Carrier`, the origin of what she stands on that
@@ -33,8 +33,8 @@ whose reply lists `capture-live` — each `{"t":"capture","inbox":…}`; the fou
   none (hidden, not placed).
 
 `vel`, and the `speed` the foundation measures, are her own motion: on a carrier, relative to it, from
-every engine. The carrier's turn (`carrier_rot`) is not sent yet. The engine's own page gains these
-fields when an engine acts on them.
+every engine. The carrier's turn (`carrier_rot`) is not sent yet. The engine's side of both fields is in
+the body below (`avatar`).
 
 **What a released engine has (2026-10-14).** BRIDGE.md describes the engine as it is built today,
 ahead of its newest release, v0.2.0 (2026-10-07). v0.2.0 has the `caps` words `views`, `caster`,
@@ -57,8 +57,12 @@ itself always lands before the switch and is NOT drawn (about one frame), nor is
 send until the switch is done — the next frame's `cam` is. Until your first `cam` your connection
 holds the slot (no other game can take her) and she stays on the desktop, and nothing you send
 acts on her there: your `param`s, `light`, `text`s, `activity`s, `avatar` and your hello's game
-packs are held — the latest of each — and applied at that first `cam`, before it; a `play`,
-`trigger` or `resume` is dropped (`warn` `not_in_game`); your hello's `params` declarations and a
+packs are held — the latest of each — and applied at that first `cam`, before it. A `play`,
+`trigger` or `resume` waits for it too, in order, after them — at most 2 s and at most 8 of them —
+but only where she is already in a game (your game reconnected while she waited for it): so a
+`trigger teleport_in` sent with your first `avatar` plays where she appears. From the desktop her
+window plays her way out first and her own arrival follows, so a cue held there is dropped, as is
+an older one or one pushed out by newer ones (`warn` `not_in_game`); your hello's `params` declarations and a
 `clip_ready` go through at once. So a foundation may connect in its main menu or a loading screen,
 keep the link alive with `param`s, and send a `cam` once a player exists. When your game closes, crashes or goes quiet
 and does not come back within 8 s, she returns to the desktop, with the Studio reopened if
@@ -119,7 +123,7 @@ is refused (browsers are not allowed in); native clients do not send one.
 {"t":"hello","v":1,"client":"astra-unity/PEAK","game":"PEAK","foundation":"0.5.0","integration":"astra.peak","shadow":"caster",
  "want":[2560,1440],"caps":["warn"],"params":[{"name":"climbing","type":"bool"},{"name":"speed","type":"float"}],"bones":["rightHand"]}
 {"t":"cam","id":1234,"pos":[x,y,z],"fwd":[x,y,z],"up":[x,y,z],"fovY":45.75,"w":1920,"h":1080,"echo":[a,b,c],"view":0}
-{"t":"avatar","id":0,"pos":[x,y,z],"fwd":[x,y,z],"up":[x,y,z],"vel":[x,y,z],"anchor":"hips","scale":1.2,"params":{"speed":1.4,"airborne":false}}
+{"t":"avatar","id":0,"pos":[x,y,z],"fwd":[x,y,z],"up":[x,y,z],"vel":[x,y,z],"anchor":"feet","carried":false,"carrier":[x,y,z],"cut":false,"scale":1.2,"ground":{"left":{"pos":[x,y,z],"up":[x,y,z]},"right":{"pos":[x,y,z]}},"params":{"speed":1.4,"airborne":false}}
 {"t":"param","set":{"speed":0.0}}          // parameters on their own (null = back to the default)
 {"t":"play","state":"seat"}               // enter a state of her animation set by name
 {"t":"trigger","name":"music_mid"}         // raise a token into her graph
@@ -254,7 +258,34 @@ is refused (browsers are not allowed in); native clients do not send one.
   says which point of her `pos` names: a VRM humanoid bone (`"hips"`, `"head"`, `"leftHand"`…)
   pinned to `pos` in her current pose, or `"feet"` (the default). In a vehicle seat send the seat
   point with `"anchor":"hips"` and play `seat`: the clip only sits, the anchor puts her pelvis on the
-  seat. A change of anchor is eased over a few frames, never a jump.
+  seat. A change of anchor is eased over a few frames, never a jump. **`carried`** (optional,
+  default `false`): something carries her and the air around her moves with it — a car she sits
+  in, a lift, a moving platform. Her hair and clothes then feel none of her placement's motion (in
+  a car they would stream as if she ran beside it); send `true` for as long as she rides.
+  **`carrier`** (optional; engine `caps` `carrier`) is the origin of what she STANDS ON and moves
+  with — a ship, a lift, a platform she walks about on — in your world metres along `pos`'s axes,
+  taken at the same instant as `pos`. Send it in every `avatar` while she is on it, and leave it out
+  on the ground. Her hair and clothes then feel her motion RELATIVE to it (`pos − carrier`): a
+  landing ship's 16 m/s is no wind, her own steps on its deck are; and the puffs of an effect she
+  leaves on it stay on the deck instead of hanging in the air the ship flies on from. (Its rotation
+  is not read yet: a carrier that turns under her turns her air with it as motion.) **`cut`**
+  (optional, default `false`; engine `caps` `carrier`): the move since your previous `avatar` is
+  NOT motion — a teleport, her footing put somewhere, a carrier taken, left or changed, the first
+  `avatar` after a gap. Her springs feel none of it. A `cut` is never lost on the way: a placement
+  the engine drops (a burst coalesced to its last, a full queue) hands it to the next one. Without
+  `cut`, a move of more than 2 m in one `avatar` (relative to the carrier when there is one) is
+  taken for a cut anyway, and stepping on or off a carrier is no motion either.
+  **`ground`** (optional; engine `caps` `ground`) is the ground under each of her feet as you found
+  it: `{"left":{"pos":[x,y,z],"up":[x,y,z]},"right":{…}}` — a point of your ground under that foot
+  (your world metres, like `pos`) and its up (the surface normal, any length; absent = straight
+  up); leave a side out (or `null`) where you found none. Find it under the feet she last showed
+  you: ask for `"leftFoot"` and `"rightFoot"` in `hello.bones` and cast down from a little above
+  each, ignoring her own collider. Her legs set her feet on it: the pelvis goes down to the lower
+  foot's ground, the other leg bends onto the higher one, a planted foot lies on a slope. She
+  reads the height off your plane at each foot's CURRENT place, so a ray a frame old is fine; ground
+  farther from `pos` than about a stair and a half is not hers (a ledge, a fall) and is ignored.
+  Leave `ground` out while she is airborne (a jump, a fall) and while she sits (`anchor` other than
+  her feet): without it she stands on the flat floor at `pos`, as before.
 - **`play` / `trigger` / `resume`** — the SAME animation cues Astra's daemon sends. `play` enters a
   state by name and HOLDS it until the graph leaves it (a played state is hers; nothing the engine
   decides takes it back); `trigger` raises a token and takes whatever edge the current state
@@ -317,10 +348,11 @@ is refused (browsers are not allowed in); native clients do not send one.
   changes her. Why one light and not each lamp per pixel: your light data is taken before your
   exposure, fog and grading, often partial, and her picture lands after all three — a bounded
   per-object light (what VRChat's avatar shaders do) reads right in every game, including the ones
-  whose data is wrong. She is never black (the band's floor, a dim figure where your data says
-  darkness) and never blown out (its soft ceiling, and a roll-off of her highlights); her ink line
-  and a flat rim take her light's LEVEL, never its colour (a material authored to follow the light
-  follows its bounded, partly greyed colour). A sun above her horizon is her key exactly, so her
+  whose data is wrong. She is never black at a floor of 0.05 or more (the band's floor, a dim
+  figure where your data says darkness; an integration that asks for less answers for its light
+  being honest there) and never blown out (its soft ceiling, and a roll-off of her highlights);
+  her ink line and a flat rim take her light's LEVEL, never its colour (a material authored to
+  follow the light follows its bounded, partly greyed colour). A sun above her horizon is her key exactly, so her
   self-shadow and her sun view (below) are cast along it. Desktop lighting is untouched. It holds
   until the next `light` — send it on change or at ~10 Hz; `{"t":"light"}` with nothing in it
   hands her back her own light.
@@ -358,14 +390,19 @@ is refused (browsers are not allowed in); native clients do not send one.
     camera): its light follows where the player looks, so it does not light her (the engine's
     `WGPU_WORLD_HELD` weighs it back in for an A/B). Do not send a light your probes already carry
     (Unity: a Baked one) — it would light her twice.
-  - **`look`** (optional) — your game's taste for her band: `floor` 0.05..0.40 (the dimmest she gets,
-    default 0.20) and `ceiling` 0.8..2.0 (the brightest she approaches, default 1.40), as multiples
-    of her albedo. Absent = the engine's. Set it only where a live look at your game asks for it.
+  - **`look`** (optional) — your game's taste for her band: `floor` 0.01..0.40 (the dimmest she gets,
+    default 0.20; below 0.05 only once a live look found her nowhere black in a lit place: a
+    wrong or partial light of yours then shows her black) and `ceiling` 0.8..2.0 (the brightest
+    she approaches, default 1.40), as multiples of her albedo. Absent = the engine's. Set it only
+    where a live look at your game asks for it.
   - **`fog`** (optional) — the haze YOUR picture composites AFTER hers, which hers never sees
     otherwise (a crisp cut-out in grey haze): `{"color":[r,g,b], "mode":"exp"|"exp2"|"linear",
-    "density", "start", "end"}`. `color` is LINEAR RGB, 0..16 (what the fog itself looks like — put
-    on her scale the same way her light is, so a dark fog does not make her a black hole and a
-    bright one does not blow her out). `mode` picks which of `density` (`"exp"`/`"exp2"`, per metre)
+    "density", "start", "end"}`. `color` is LINEAR RGB, 0..16, what the fog itself looks like. At a
+    `look.floor` of 0.05 or less it is taken as you sent it: where your fog hides her wholly she
+    comes out as exactly that colour, so a far plane at your fog's end cuts her off unseen. At the
+    default floor (0.20) and above it is put on her scale the same way her light is (a dark fog
+    does not make her a black hole, a bright one does not blow her out), and between the two a
+    blend. `mode` picks which of `density` (`"exp"`/`"exp2"`, per metre)
     or `start`/`end` (`"linear"`, metres, `end` > `start` ≥ 0) it reads; an unknown mode is refused.
     Absent = no fog. A `fog` alone is still a `light` message (it lights her with nothing new, hazes
     her with something), never a message that is `is_whole`'s kind of whole. `WGPU_WORLD_FOG=off`
@@ -396,16 +433,26 @@ is refused (browsers are not allowed in); native clients do not send one.
   file from `inbox` once its copy has landed; a refused file is left for you. A captured clip
   never leaves the owner's machine: Astra will not export a pack holding one. Send it only when the
   hello reply's `caps` lists `capture`.
+- **`time`** — how fast your world runs: `{"t":"time","scale":0.3}` while it is slowed to 30 % (a
+  bullet time, a Sandevistan), `0` while it is paused, above 1 for a fast-forward (at most 4);
+  `{"t":"time"}` (or `"scale":null`) when it runs at its own rate again. Her BODY follows it — her
+  clips, the springs of her hair and clothes, her breath, a glitch's pieces — and her voice does
+  not: her mouth keeps to the audio. Send it when the scale CHANGES (it is a level: the newest
+  wins), not every frame. A scale outside 0–4, or one that is not a number, is refused with an
+  `error`. What she DOES in a slowed world is your pack's: her engine raises the same fact as the
+  parameter `world_rate` (1 at your world's own rate), which a pack that declares it reads — no
+  need to send it twice. Send it only when the hello reply's `caps` lists `time`.
 - **When your game lets go of her** — it closes, crashes, or sends nothing for 10 s — every
   parameter it set returns to its default, if it cued her graph she returns to its default state,
-  and if it lit her she gets her own light back. The next game finds her standing.
+  if it lit her she gets her own light back, and if it slowed her world she gets her own time
+  back. The next game finds her standing.
 - A message that fails validation (a non-finite number, a zero `fwd`, a fov out of range, a size
   over 8192…) is refused with an `error` naming the field; the previous camera stays in force.
 
 ### Engine → game
 
 ```json
-{"t":"hello","v":1,"engine":"astra-avatar-engine","ver":"0.2.0","shm":"/dev/shm/astra-frame","maxW":2560,"maxH":1440,"views":8,"caps":["views","caster","crop","light","light.fog","params","cues","game-level","hello.params","warn","lenient","capture","capture-live","want","bones"],"inbox":"/home/u/.config/astra/companion/pack/inbox/capture/astra.peak","bones":["rightHand"],"bones_rev":1}
+{"t":"hello","v":1,"engine":"astra-avatar-engine","ver":"0.2.0","shm":"/dev/shm/astra-frame","maxW":2560,"maxH":1440,"views":8,"caps":["views","caster","crop","light","light.fog","params","cues","game-level","hello.params","warn","lenient","capture","capture-live","want","bones","wear","time","ground","carrier"],"inbox":"/home/u/.config/astra/companion/pack/inbox/capture/astra.peak","bones":["rightHand"],"bones_rev":1}
 {"t":"error","msg":"\"fovY\" 0.5 is outside 1..=179 degrees"}
 {"t":"warn","code":"param_undeclared","name":"climbing"}
 {"t":"warn","code":"bone_unknown","name":"sword","why":"not a VRM humanoid bone name (\"rightHand\", \"head\", …): it is not streamed"}
@@ -437,7 +484,8 @@ parameter her set does not declare — remembered, see `params`), `state_unknown
 state her set does not have), `cue_wrong_pack` (a cue whose `set` is not the set she wears —
 declined), `clip_refused` (a `clip_ready` whose clip was not taken — `why` says why) and
 `text_slots_full` (a `text` writing a 17th slot — refused), `not_in_game` (a `play`, `trigger`
-or `resume` sent before your first `cam` — dropped, she is still on the desktop) and
+or `resume` sent before your first `cam` while she came from the desktop, more than 2 s before it,
+or pushed out by 8 newer ones — dropped) and
 `bone_unknown` (a `hello.bones` name that is no humanoid bone — not streamed), and for what you put
 on her (§Wearing things) `accessory_unknown` (no such pack, item or outfit, or a pack that does not
 read), `accessory_cap` (past what a game may have on her), `bone_missing` (her body lacks the item's
@@ -472,6 +520,9 @@ as an empty list. The words today:
 | `want` | `hello.want` — the ring is made (or, at a later hello, grown) for the picture size you name |
 | `bones` | `hello.bones` — the pose of up to 8 of her bones in every slot (flag 256); the reply's `bones` lists them |
 | `wear` | `wear` / `unwear` / `outfit` — accessory-pack items put on her by id (§Wearing things) |
+| `time` | the `time` message — her body follows how fast your world runs |
+| `ground` | `avatar.ground` — the ground under each of her feet; her legs set her feet on it |
+| `carrier` | `avatar.carrier` and `avatar.cut` — what she stands on and moves with (her hair and clothes feel her motion relative to it), and a move that is no motion |
 
 A new optional message or field gets its own word in the engine release that acts on it — the
 game's fog is `light.fog`.
@@ -575,7 +626,9 @@ slot i @ 256+128i +0  i64 seq (ODD while being written)         +8  i64 engine f
                   +124 u32 where her BONES start, from the slot's data (0 = none)
 data @ 4096 + i·stride, planes tight at the CURRENT w,h — under flag 128 at the RECTANGLE's size:
                   colour  w·h·4  RGBA8, PREMULTIPLIED alpha, display-encoded (sRGB) — what the
-                                 desktop window shows; ready for `out = colour + game·(1 − a)`
+                                 desktop window shows; ready for `out = colour + game·(1 − a)`:
+                                 premultiplied in DISPLAY space, `OETF(c)·a` (to blend in linear,
+                                 un-premultiply, decode, re-premultiply)
                   depth   w·h·4  f32 LINEAR eye-space metres along the view axis; 0 = nothing
                   plane 3 @ 2·w·h·4 (flag 128: 2·width·height·4 of the rectangle): unused
                                  (flag 16) — or, under flag 32, her SUN VIEW:
