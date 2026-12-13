@@ -51,6 +51,7 @@ namespace Astra.Unity
         readonly List<Candidate> sunCandidates = new List<Candidate>();
         readonly List<Candidate> priority = new List<Candidate>();  // lamps, hysteresis-ordered
         readonly List<Lamp> lamps = new List<Lamp>();
+        readonly List<string> lampNotes = new List<string>(); // Detail: each lamp considered, with its reach
         Color lampLight; // what the sent lamps give at her chest, in her light's scale (the fog's share)
         readonly List<Sun> suns = new List<Sun>();                  // extra suns besides the primary
         readonly HashSet<int> lastLampIds = new HashSet<int>();
@@ -86,6 +87,14 @@ namespace Astra.Unity
         /// <c>RenderSettings.fog</c> directly); null = no adapter. <c>enabled</c> false = no active
         /// fog override.</summary>
         public Func<(bool enabled, float density, Color color)> PipelineFog { get; set; }
+
+        /// <summary>The integration's lights that must not light her (<c>IgnoreLights</c>): never a lamp,
+        /// so never in the fog's light either. Null = none.</summary>
+        public Func<Light, bool> Ignored { get; set; }
+
+        /// <summary>Every lamp near her in <see cref="Summary"/>: its name, how much of her it reaches and
+        /// what it gives her (the Diagnostics "Light" setting). For a tester chasing a light that flickers.</summary>
+        public bool Detail { get; set; }
 
         /// <summary>Send <c>light.fog</c> at all — off for an engine whose <c>caps</c> left out
         /// <c>"light.fog"</c>; true (the default) for one that never said <c>caps</c>.</summary>
@@ -202,6 +211,7 @@ namespace Astra.Unity
                               (fog.Value.Mode == "linear" ? $"{fog.Value.Start:0.#}..{fog.Value.End:0.#}m" : $"density {fog.Value.Density:0.###}") +
                               $" colour {fog.Value.Color.X:0.####}/{fog.Value.Color.Y:0.####}/{fog.Value.Color.Z:0.####}" : "") +
                           (Physical ? $", exposure {Exposure:0.######}" : "") +
+                          (Detail && lampNotes.Count > 0 ? $"; lamps: {string.Join(", ", lampNotes)}" : "") +
                           (PostExposure != 1f ? $", post-exposure ×{PostExposure:0.###}" : "");
             }
             if (json == null || json == last) return null;
@@ -527,6 +537,7 @@ namespace Astra.Unity
             foreach (var l in sceneLights)
             {
                 if (l == null || !l.isActiveAndEnabled || l.intensity <= 0 || l.range <= 0 || l.cullingMask == 0 || InProbes(l)) continue;
+                if (Ignored != null && Ignored(l)) continue;
                 float d = Vector3.Distance(l.transform.position, chest);
                 if (d >= l.range) continue;
                 var c = Rgb(l);
@@ -560,6 +571,7 @@ namespace Astra.Unity
             lamps.Clear();
             newLampIds.Clear();
             lampLight = Color.black;
+            lampNotes.Clear();
             foreach (var cand in priority)
             {
                 if (lamps.Count == MaxLamps) break;
@@ -575,6 +587,7 @@ namespace Astra.Unity
                     float dist = to.magnitude;
                     if (dist <= 1e-3f || !Compat.Shadowed(at, to / dist, dist, ignore)) reach += 0.5f;
                 }
+                if (Detail) lampNotes.Add($"'{l.name}'{(cand.Held ? " held" : "")} {Vector3.Distance(at, chest):0.0} m reach {reach:0.#}");
                 if (reach <= 0) continue;
                 float d = Vector3.Distance(at, chest);
                 float window = Window(d, l.range);
