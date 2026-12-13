@@ -62,6 +62,35 @@ namespace Astra.Bridge
             return ground;
         }
 
+        /// <summary><see cref="Choose"/>: the ground under the foot's centre.</summary>
+        internal const int Centre = -1;
+        /// <summary><see cref="Choose"/>: no ground.</summary>
+        internal const int Nothing = -2;
+
+        /// <summary>
+        /// Which ground a foot at <paramref name="top"/> stands on: <paramref name="centre"/>, the height under
+        /// its centre (<see cref="float.NaN"/>: none), or the highest of <paramref name="faces"/> (the first
+        /// <paramref name="count"/>: walkable faces under a disc around it). The centre, unless it is a hole
+        /// deeper than <paramref name="climbOut"/> below the highest face (a crack between basalt columns);
+        /// then that face. Returns <see cref="Centre"/>, a face's index, or <see cref="Nothing"/>.
+        /// A face above <paramref name="top"/> is none of hers: the disc is swept from a radius above
+        /// <paramref name="top"/>, so its rim grazes the edge of a crate a little taller than her step while
+        /// she stands beside it. Taken, that edge made the floor under her a «hole», the law found ground
+        /// above her step, and she fell, landed and fell again, several times a second (review, 2026-12-14).
+        /// </summary>
+        internal static int Choose(float top, float climbOut, float centre, float[] faces, int count)
+        {
+            int best = Nothing;
+            for (int i = 0; i < count; i++)
+            {
+                if (faces[i] > top + 1e-4f) continue;
+                if (best >= 0 && faces[i] <= faces[best]) continue;
+                best = i;
+            }
+            if (!float.IsNaN(centre) && (best < 0 || centre >= faces[best] - climbOut)) return Centre;
+            return best;
+        }
+
         /// <summary>Falling: she is airborne past <see cref="AirborneAfter"/>.</summary>
         internal static bool Airborne(float air) => air > AirborneAfter;
 

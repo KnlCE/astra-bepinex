@@ -109,4 +109,41 @@ public class FootingLawTests
         Assert.True(FootingLaw.Airborne(falling.Air));
         Assert.Equal(0, falling.Landings);
     }
+
+    // Choose: the ground under a foot from what the centre's ray and the disc found.
+    static float Chosen(float top, float centre, params float[] faces)
+    {
+        int pick = FootingLaw.Choose(top, Up, centre, faces, faces.Length);
+        return pick == FootingLaw.Centre ? centre : pick >= 0 ? faces[pick] : float.NaN;
+    }
+
+    [Fact]
+    public void Over_a_crack_between_columns_she_stands_on_the_columns_beside_a_kerb_on_the_floor()
+    {
+        // basalt columns 1 m high, her centre over a crack 0.6 m deep between them
+        Assert.Equal(1f, Chosen(1f + Up, 0.4f, 1f, 1f));
+        // a kerb lower than a step at the disc's rim: the floor under her
+        Assert.Equal(0f, Chosen(Up, 0f, 0.3f, 0f));
+        Assert.True(float.IsNaN(Chosen(Up, float.NaN)));
+    }
+
+    [Fact]
+    public void Beside_a_crate_taller_than_her_step_she_stays_on_the_floor_and_never_bobs()
+    {
+        // A crate 0.5 m tall, its edge 0.17 m from her centre: the disc (radius 0.2, swept down from a radius
+        // above her foot's top) grazes its edge — until she sinks so far that the sphere starts inside it,
+        // where the physics no longer reports it. Its top is above her step: never her ground.
+        const float Crate = 0.5f, Radius = 0.2f, Edge = 0.17f;
+        float Ground(float y)
+        {
+            bool grazed = y + Up + Radius - Crate > MathF.Sqrt(Radius * Radius - Edge * Edge);
+            return grazed ? Chosen(y + Up, 0f, Crate, 0f) : Chosen(y + Up, 0f, 0f);
+        }
+        var her = new Body { Y = 0f };
+        for (int i = 0; i < 120; i++) her.Step(Ground(her.Y));
+        Assert.Equal(0f, her.Y);
+        Assert.Equal(0f, her.Air);
+        Assert.Equal(0, her.Landings);
+        Assert.Equal(0f, her.AirborneFor);
+    }
 }

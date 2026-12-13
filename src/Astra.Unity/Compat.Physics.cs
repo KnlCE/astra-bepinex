@@ -171,7 +171,9 @@ namespace Astra.Unity
         }
 
         // The sphere's hits, copied out of PhysicsQuery.Hits: reading a face again casts into that buffer.
+        // Then, in place, the walkable faces read again, and their heights for FootingLaw.Choose.
         static readonly RaycastHit[] supports = new RaycastHit[32];
+        static readonly float[] heights = new float[32];
 
         /// <summary>
         /// The ground a foot stands on at <paramref name="top"/>, within <paramref name="reach"/> below it
@@ -184,6 +186,8 @@ namespace Astra.Unity
         /// edge a disc away. Where the sphere meets an EDGE its normal points from the edge to its centre,
         /// not up the face (a column's rim read as a wall): each face it met is read again by a short ray
         /// straight down there, and that ray's hit (the face's own point and normal) is what is returned.
+        /// A face above <paramref name="top"/> never is (a crate's edge the sphere's rim grazed: the choice is
+        /// <c>FootingLaw.Choose</c>, tested in Core).
         /// <paramref name="skipMovingBodies"/>: a body the physics moves (a rigidbody that is not kinematic:
         /// a crate, a ragdoll) is no ground — off by default, since a ship's deck or a cart is one.
         /// </summary>
@@ -213,7 +217,7 @@ namespace Astra.Unity
                 var h = PhysicsQuery.Hits[i];
                 if (Counts(h, ignore, skipMovingBodies)) supports[kept++] = h;
             }
-            bool disc = false;
+            int found = 0;
             for (int i = 0; i < kept; i++)
             {
                 var h = supports[i];
@@ -231,18 +235,16 @@ namespace Astra.Unity
                     break;
                 }
                 if (face.normal.y <= minUp) continue;
-                if (disc && face.point.y <= best.point.y) continue;
-                best = face;
-                disc = true;
+                // In place: found <= i, so no hit still to be read is overwritten.
+                supports[found] = face;
+                heights[found++] = face.point.y;
             }
 
-            // The centre, unless it is a hole she could not step out of.
-            if (centre && (!disc || under.point.y >= best.point.y - climbOut))
-            {
-                best = under;
-                return true;
-            }
-            return disc;
+            // The centre, unless it is a hole she could not step out of; never a face above the foot.
+            int pick = Astra.Bridge.FootingLaw.Choose(top.y, climbOut, centre ? under.point.y : float.NaN, heights, found);
+            if (pick == Astra.Bridge.FootingLaw.Centre) best = under;
+            else if (pick >= 0) best = supports[pick];
+            return pick != Astra.Bridge.FootingLaw.Nothing;
         }
 
         // Started inside it (distance 0, no point): a wall she stands against, not ground below.
