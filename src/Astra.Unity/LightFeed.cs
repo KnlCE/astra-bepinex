@@ -83,10 +83,19 @@ namespace Astra.Unity
         /// from <see cref="RenderSettings"/>' ambient COLOURS.</summary>
         static bool noLocalProbes, noAmbientProbe;
 
-        /// <summary>HDRP's own Fog volume (<see cref="Physical"/> only — Built-in/URP read
-        /// <c>RenderSettings.fog</c> directly); null = no adapter. <c>enabled</c> false = no active
-        /// fog override.</summary>
-        public Func<(bool enabled, float density, Color color)> PipelineFog { get; set; }
+        /// <summary>HDRP's fog between the camera and the point given (her chest), as one exponential fog
+        /// (<see cref="Physical"/> only — Built-in/URP read <c>RenderSettings.fog</c> directly): its
+        /// density, its colour and the colour's kind (0: an albedo the light at her lights; 1: a tint of
+        /// the sky; 2: a colour as it is). Null = no adapter; <c>enabled</c> false = no fog on the way.</summary>
+        public Func<Vector3, (bool enabled, float density, Color color, int kind)> PipelineFog { get; set; }
+
+        // The HDRP fog as last sent, eased toward the fog read now (BuildFog): a camera stepping into a
+        // fog box changed the fog's density and colour four- to fivefold from one message to the next,
+        // and she flickered light and dark as the ship landed (live check 2026-12-13).
+        double fogDensity, fogR, fogG, fogB;
+        float fogAt = -1;
+        /// <summary>The time the HDRP fog takes to come most of the way (1 − 1/e) to a new reading, seconds.</summary>
+        const float FogEase = 0.3f;
 
         /// <summary>The integration's lights that must not light her (<c>IgnoreLights</c>): never a lamp,
         /// so never in the fog's light either. Null = none.</summary>
@@ -194,7 +203,7 @@ namespace Astra.Unity
                 g += f.Y / 6;
                 b += f.Z / 6;
             }
-            Fog? fog = SendFog ? BuildFog(s, open, r, g, b) : null;
+            Fog? fog = SendFog ? BuildFog(s, open, r, g, b, chest) : null;
             string json = Messages.Light(s, new Vec3(Fine(r), Fine(g), Fine(b)), cube, lamps, ambientSrc, open, suns, look, fog);
             if (wantSummary)
             {
@@ -227,6 +236,7 @@ namespace Astra.Unity
             last = null;
             lastLampIds.Clear();
             sunVisible.Clear();
+            fogAt = -1;
             Compat.ClearShadowCache();
         }
 
@@ -248,37 +258,77 @@ namespace Astra.Unity
 
         /// <summary>The haze her picture, composited after the game's own post-processing, never
         /// sees. Built-in/URP: <c>RenderSettings.fog</c> verbatim (colour, mode, density/extent).
-        /// HDRP (<see cref="Physical"/>): its own Fog volume through <see cref="PipelineFog"/>, which
-        /// gives the fog's density and its unlit albedo; the fog is LIT HERE, with the light that lights
+        /// HDRP (<see cref="Physical"/>): the fog between the camera and her chest through
+        /// <see cref="PipelineFog"/> — an equivalent density and, with volumetric fog, its unlit albedo,
+        /// weighted by what each fog gives to the way; that fog is LIT HERE, with the light that lights
         /// her: her ambient (<paramref name="ar"/>..<paramref name="ab"/>, the cube's mean), the sun as
         /// far as the sky over her is open (<paramref name="open"/> — the fog is the air between the
         /// camera and her, lit where she herself may stand in a shadow; none where her ambient comes
         /// from local probes, which then carry it), and the lamps at her chest with their cones. With
         /// no light the fog is black ON PURPOSE: she goes dark with the scene, and under a flashlight
         /// the haze around her takes its light. Every colour takes <see cref="PostExposure"/> like every
-        /// other light value. Null when there is no fog, or a misconfigured scene's numbers would not
+        /// other light value. Without volumetric fog, HDRP's analytic colour: Sky Color's tint times the
+        /// sky's mean, or Constant Color as it is. Density and colour are eased (<see cref="FogEase"/>);
+        /// every channel within the engine's ceiling. Null when there is no fog, or a misconfigured scene's numbers would not
         /// pass the engine's bounds (end &lt;= start, a non-positive density) — dropping only the fog,
         /// never the rest of the message.</summary>
-        Fog? BuildFog(Sun? sun, double? open, double ar, double ag, double ab)
+        Fog? BuildFog(Sun? sun, double? open, double ar, double ag, double ab, Vector3 chest)
         {
             if (Physical)
             {
                 // Named explicitly: a bare `var` here would merge the ternary's branches into an
                 // UNNAMED tuple type (the literal fallback carries no names), and `.enabled` below
                 // would not compile.
-                (bool enabled, float density, Color color) f = PipelineFog != null ? PipelineFog() : default;
-                if (!f.enabled || !(f.density > 0)) return null;
-                // Her ambient is already in the picture's scale with PostExposure; the sun's intensity
-                // and the lamps' light carry DirectScale, which holds PostExposure too.
-                double sky = sun.HasValue && open.HasValue ? sun.Value.Intensity * open.Value : 0;
-                double lr = ar + lampLight.r + (sun.HasValue ? sun.Value.Color.X * sky : 0);
-                double lg = ag + lampLight.g + (sun.HasValue ? sun.Value.Color.Y * sky : 0);
-                double lb = ab + lampLight.b + (sun.HasValue ? sun.Value.Color.Z * sky : 0);
+                (bool enabled, float density, Color color, int kind) f = PipelineFog != null ? PipelineFog(chest) : default;
+                if (!f.enabled || !(f.density > 0))
+                {
+                    fogAt = -1; // nothing to ease from: the next fog starts where it is read
+                    return null;
+                }
+                double cr, cg, cb;
+                switch (f.kind)
+                {
+                    case 1: // Sky Color: its tint over the sky's mean, already on the picture's scale
+                        cr = f.color.r * ar;
+                        cg = f.color.g * ag;
+                        cb = f.color.b * ab;
+                        break;
+                    case 2: // Constant Color, exposed by the adapter
+                        cr = f.color.r * PostExposure;
+                        cg = f.color.g * PostExposure;
+                        cb = f.color.b * PostExposure;
+                        break;
+                    default:
+                        // Her ambient is already in the picture's scale with PostExposure; the sun's
+                        // intensity and the lamps' light carry DirectScale, which holds PostExposure too.
+                        double sky = sun.HasValue && open.HasValue ? sun.Value.Intensity * open.Value : 0;
+                        cr = f.color.r * (ar + lampLight.r + (sun.HasValue ? sun.Value.Color.X * sky : 0));
+                        cg = f.color.g * (ag + lampLight.g + (sun.HasValue ? sun.Value.Color.Y * sky : 0));
+                        cb = f.color.b * (ab + lampLight.b + (sun.HasValue ? sun.Value.Color.Z * sky : 0));
+                        break;
+                }
+                float now = Time.unscaledTime;
+                if (fogAt < 0 || now - fogAt > 1f)
+                {
+                    fogDensity = f.density;
+                    fogR = cr;
+                    fogG = cg;
+                    fogB = cb;
+                }
+                else
+                {
+                    double k = 1 - Math.Exp(-(now - fogAt) / FogEase);
+                    fogDensity += (f.density - fogDensity) * k;
+                    fogR += (cr - fogR) * k;
+                    fogG += (cg - fogG) * k;
+                    fogB += (cb - fogB) * k;
+                }
+                fogAt = now;
                 return new Fog
                 {
-                    Color = new Vec3(Fine(FogChannel(f.color.r * lr)), Fine(FogChannel(f.color.g * lg)), Fine(FogChannel(f.color.b * lb))),
+                    Color = new Vec3(Fine(FogChannel(fogR)), Fine(FogChannel(fogG)), Fine(FogChannel(fogB))),
                     Mode = "exp",
-                    Density = Quantise(f.density),
+                    Density = Quantise(fogDensity),
                 };
             }
             if (!RenderSettings.fog) return null;

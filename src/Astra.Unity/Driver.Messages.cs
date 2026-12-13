@@ -35,7 +35,7 @@ namespace Astra.Unity
             {
                 light.Exposure = HdrpHook.Exposure(cam);
                 light.PipelineAmbient ??= directions => HdrpHook.Ambient(main, directions);
-                light.PipelineFog ??= () => HdrpHook.Fog(main);
+                light.PipelineFog ??= to => HdrpHook.Fog(main, to);
             }
             // URP 17's post-exposure (1 elsewhere, including HDRP: its own exposure already
             // covers it): read once per light message, folded into every value the feed sends.
