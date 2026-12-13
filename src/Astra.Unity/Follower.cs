@@ -85,6 +85,8 @@ namespace Astra.Unity
         // frame: a physics-driven body (PEAK's ragdoll scouts) jitters by centimetres a frame, which
         // at 120 FPS read as walking, and she never thought you stood still (2026-12-02).
         const float SampleEvery = 0.15f;
+        /// <summary>How often the ground is looked for on the way to a spot she roams to, metres.</summary>
+        const float PathEvery = 0.5f;
         Vector3 sampleAt, playerVel;
         float sampleAge;
         // Where she looks while she stands: your feet, smoothed, so a step of yours turns her
@@ -413,7 +415,7 @@ namespace Astra.Unity
             if (look == Vector3.zero) look = Vector3.forward;
             float near = Mathf.Max(s.KeepDistance * 1.2f, 1f);
             if (s.RoamRadius <= near) return false;
-            int tooNear = 0, noGround = 0, steep = 0, blocked = 0, uneven = 0;
+            int tooNear = 0, noGround = 0, steep = 0, blocked = 0, uneven = 0, drop = 0;
             for (int i = 0; i < 12; i++)
             {
                 float angle = rng.NextDouble() < 0.6 ? Range(-75f, 75f) : Range(-180f, 180f);
@@ -442,6 +444,13 @@ namespace Astra.Unity
                     if (Verbose && blocked == 1) Note?.Invoke($"roam: a spot {across:0.0} away is behind '{wall.collider.name}' (layer {LayerMask.LayerToName(wall.collider.gameObject.layer)}) {wall.distance:0.0} on");
                     continue;
                 }
+                // Ground all the way there, no step on it taller than a stair: a spot below the rock she stands on
+                // is in sight and within the slope, and she walked off its edge to it and fell (PEAK, 2026-12-13).
+                if (!WalkableTo(f, her, ground.point))
+                {
+                    drop++;
+                    continue;
+                }
                 roamTo = ground.point;
                 roamSpeed = Range(1.1f, 1.9f);
                 roamLeft = 10f;
@@ -451,9 +460,26 @@ namespace Astra.Unity
             if (Verbose && (failNoteIn -= 1) <= 0)
             {
                 failNoteIn = 3;
-                Note?.Invoke($"roam: no spot in 12 tries ({tooNear} too near her, {noGround} no ground, {steep} too steep, {uneven} uneven, {blocked} blocked)");
+                Note?.Invoke($"roam: no spot in 12 tries ({tooNear} too near her, {noGround} no ground, {steep} too steep, {uneven} uneven, {blocked} blocked, {drop} a drop on the way)");
             }
             return false;
+        }
+
+        /// <summary>Whether the ground goes on from <paramref name="from"/> to <paramref name="to"/> in steps she
+        /// walks: looked for every <see cref="PathEvery"/> m, never more than <see cref="StepUp"/> above or
+        /// <see cref="FootingLaw.StepDown"/> below the ground before it.</summary>
+        static bool WalkableTo(FrameContext f, Vector3 from, Vector3 to)
+        {
+            var flat = new Vector3(to.x - from.x, 0, to.z - from.z);
+            int steps = Mathf.CeilToInt(flat.magnitude / PathEvery);
+            float y = from.y;
+            for (int i = 1; i <= steps; i++)
+            {
+                var at = from + flat * ((float)i / steps);
+                if (!f.GroundBelow(new Vector3(at.x, y + StepUp, at.z), StepUp + FootingLaw.StepDown, out var hit)) return false;
+                y = hit.point.y;
+            }
+            return true;
         }
 
         Vector3 RoamVelocity(Her her, float dt)
