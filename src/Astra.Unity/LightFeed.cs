@@ -51,6 +51,7 @@ namespace Astra.Unity
         readonly List<Candidate> sunCandidates = new List<Candidate>();
         readonly List<Candidate> priority = new List<Candidate>();  // lamps, hysteresis-ordered
         readonly List<Lamp> lamps = new List<Lamp>();
+        Color lampLight; // what the sent lamps give at her chest, in her light's scale (the fog's share)
         readonly List<Sun> suns = new List<Sun>();                  // extra suns besides the primary
         readonly HashSet<int> lastLampIds = new HashSet<int>();
         readonly HashSet<int> newLampIds = new HashSet<int>();
@@ -175,7 +176,6 @@ namespace Astra.Unity
             double? open = ambientSrc != "local" ? (double?)Open(chest, ignore) : null;
 
             Lamps(chest, ignore, camera, playerRoot);
-            Fog? fog = SendFog ? BuildFog() : null;
 
             // The cube's mean as the one ambient colour too: an engine from before the cube reads that.
             double r = 0, g = 0, b = 0;
@@ -185,6 +185,7 @@ namespace Astra.Unity
                 g += f.Y / 6;
                 b += f.Z / 6;
             }
+            Fog? fog = SendFog ? BuildFog(s, open, r, g, b) : null;
             string json = Messages.Light(s, new Vec3(Fine(r), Fine(g), Fine(b)), cube, lamps, ambientSrc, open, suns, look, fog);
             if (wantSummary)
             {
@@ -198,7 +199,8 @@ namespace Astra.Unity
                           (held > 0 ? $" ({held} held)" : "") +
                           (look.HasValue ? $", look {look.Value.Floor:0.##}..{look.Value.Ceiling:0.##}" : "") +
                           (fog.HasValue ? $", fog {fog.Value.Mode} " +
-                              (fog.Value.Mode == "linear" ? $"{fog.Value.Start:0.#}..{fog.Value.End:0.#}m" : $"density {fog.Value.Density:0.###}") : "") +
+                              (fog.Value.Mode == "linear" ? $"{fog.Value.Start:0.#}..{fog.Value.End:0.#}m" : $"density {fog.Value.Density:0.###}") +
+                              $" colour {fog.Value.Color.X:0.####}/{fog.Value.Color.Y:0.####}/{fog.Value.Color.Z:0.####}" : "") +
                           (Physical ? $", exposure {Exposure:0.######}" : "") +
                           (PostExposure != 1f ? $", post-exposure ×{PostExposure:0.###}" : "");
             }
@@ -226,12 +228,18 @@ namespace Astra.Unity
 
         /// <summary>The haze her picture, composited after the game's own post-processing, never
         /// sees. Built-in/URP: <c>RenderSettings.fog</c> verbatim (colour, mode, density/extent).
-        /// HDRP (<see cref="Physical"/>): its own Fog volume through <see cref="PipelineFog"/>,
-        /// already lit and exposed. Every colour takes <see cref="PostExposure"/> like every other
-        /// light value. Null when there is no fog, or a misconfigured scene's numbers would not pass
-        /// the engine's bounds (end &lt;= start, a non-positive density) — dropping only the fog,
+        /// HDRP (<see cref="Physical"/>): its own Fog volume through <see cref="PipelineFog"/>, which
+        /// gives the fog's density and its unlit albedo; the fog is LIT HERE, with the light that lights
+        /// her: her ambient (<paramref name="ar"/>..<paramref name="ab"/>, the cube's mean), the sun as
+        /// far as the sky over her is open (<paramref name="open"/> — the fog is the air between the
+        /// camera and her, lit where she herself may stand in a shadow; none where her ambient comes
+        /// from local probes, which then carry it), and the lamps at her chest with their cones. With
+        /// no light the fog is black ON PURPOSE: she goes dark with the scene, and under a flashlight
+        /// the haze around her takes its light. Every colour takes <see cref="PostExposure"/> like every
+        /// other light value. Null when there is no fog, or a misconfigured scene's numbers would not
+        /// pass the engine's bounds (end &lt;= start, a non-positive density) — dropping only the fog,
         /// never the rest of the message.</summary>
-        Fog? BuildFog()
+        Fog? BuildFog(Sun? sun, double? open, double ar, double ag, double ab)
         {
             if (Physical)
             {
@@ -240,9 +248,15 @@ namespace Astra.Unity
                 // would not compile.
                 (bool enabled, float density, Color color) f = PipelineFog != null ? PipelineFog() : default;
                 if (!f.enabled || !(f.density > 0)) return null;
+                // Her ambient is already in the picture's scale with PostExposure; the sun's intensity
+                // and the lamps' light carry DirectScale, which holds PostExposure too.
+                double sky = sun.HasValue && open.HasValue ? sun.Value.Intensity * open.Value : 0;
+                double lr = ar + lampLight.r + (sun.HasValue ? sun.Value.Color.X * sky : 0);
+                double lg = ag + lampLight.g + (sun.HasValue ? sun.Value.Color.Y * sky : 0);
+                double lb = ab + lampLight.b + (sun.HasValue ? sun.Value.Color.Z * sky : 0);
                 return new Fog
                 {
-                    Color = new Vec3(Fine(f.color.r * PostExposure), Fine(f.color.g * PostExposure), Fine(f.color.b * PostExposure)),
+                    Color = new Vec3(Fine(f.color.r * lr), Fine(f.color.g * lg), Fine(f.color.b * lb)),
                     Mode = "exp",
                     Density = Quantise(f.density),
                 };
@@ -535,6 +549,7 @@ namespace Astra.Unity
 
             lamps.Clear();
             newLampIds.Clear();
+            lampLight = Color.black;
             foreach (var cand in priority)
             {
                 if (lamps.Count == MaxLamps) break;
@@ -576,6 +591,9 @@ namespace Astra.Unity
                     lamp.CosInner = Quantise(Mathf.Cos(0.5f * InnerAngle(l) * Mathf.Deg2Rad));
                 }
                 lamps.Add(lamp);
+                // What the engine makes of it at her chest (intensity × window / d², its colour, the
+                // cone): the light the fog around her takes from it.
+                lampLight += c * (Falloff(l, d) * DirectScale * reach * Cone(l, chest));
                 newLampIds.Add(l.GetInstanceID());
             }
             lastLampIds.Clear();
