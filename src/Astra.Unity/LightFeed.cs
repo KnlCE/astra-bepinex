@@ -226,6 +226,16 @@ namespace Astra.Unity
         /// after every one of these readings.</summary>
         float DirectScale => (Physical ? Exposure / Mathf.PI : 1f) * PostExposure;
 
+        /// <summary>The engine's ceiling for any light channel (astra-companion
+        /// <c>src/platform/bridge/protocol/light.rs</c>, <c>MAX_LIGHT</c>): one channel above it and the
+        /// engine refuses the whole <c>light</c> message.</summary>
+        const double MaxLight = 16;
+
+        /// <summary>A lit fog channel within the engine's bounds: the lamps' light grows as 1/d² at her chest,
+        /// and a flashlight held right at her could pass the ceiling, which would cost her every light
+        /// exactly under it.</summary>
+        static double FogChannel(double v) => Math.Min(MaxLight, Math.Max(0, v));
+
         /// <summary>The haze her picture, composited after the game's own post-processing, never
         /// sees. Built-in/URP: <c>RenderSettings.fog</c> verbatim (colour, mode, density/extent).
         /// HDRP (<see cref="Physical"/>): its own Fog volume through <see cref="PipelineFog"/>, which
@@ -256,7 +266,7 @@ namespace Astra.Unity
                 double lb = ab + lampLight.b + (sun.HasValue ? sun.Value.Color.Z * sky : 0);
                 return new Fog
                 {
-                    Color = new Vec3(Fine(f.color.r * lr), Fine(f.color.g * lg), Fine(f.color.b * lb)),
+                    Color = new Vec3(Fine(FogChannel(f.color.r * lr)), Fine(FogChannel(f.color.g * lg)), Fine(FogChannel(f.color.b * lb))),
                     Mode = "exp",
                     Density = Quantise(f.density),
                 };
