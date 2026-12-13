@@ -102,6 +102,7 @@ namespace Astra.Sdk
         internal IPathHint PathHint;
         internal Func<Light> Sun;
         internal float? LookFloor, LookCeiling;
+        internal Func<Light, bool> LightsIgnored;
         internal readonly List<Action<FrameContext>> FrameHandlers = new List<Action<FrameContext>>();
         /// <summary>What this game sends: the foundation's measured two, then <see cref="DeclareParam"/>'s.</summary>
         internal readonly ParamDeclarations Declared = new ParamDeclarations(ParamDecl.Speed, ParamDecl.Airborne);
@@ -204,13 +205,28 @@ namespace Astra.Sdk
         /// This game's taste for her light: the band the engine holds it in — how dim she gets where
         /// the game's light says darkness (<paramref name="floor"/>, the engine's default 0.20) and
         /// the brightest she approaches (<paramref name="ceiling"/>, default 1.40), as multiples of
-        /// her albedo (the engine bounds them to 0.05..0.40 and 0.8..2.0). Set it only where a look
-        /// at the game asks: a game whose dark is darker than most wants a lower floor.
+        /// her albedo (bounded to 0.01..0.40 and 0.8..2.0; an engine from before 0.01 holds the floor at
+        /// 0.05 itself). Set it only where a look at the game asks: a game whose dark is darker than
+        /// most wants a lower floor. Below 0.05 the integration answers for its light being honest:
+        /// wherever the game lights her and the light this foundation reads says otherwise, she goes black.
         /// </summary>
         public GameIntegration UseLook(float floor, float ceiling = 1.40f)
         {
             LookFloor = floor;
             LookCeiling = ceiling;
+            return this;
+        }
+
+        /// <summary>
+        /// Lights of this game that must not light her: true for a light she should not get. A game's
+        /// light that is not a lamp in its world (Lethal Company's night vision, a dim light the game keeps
+        /// on its player inside a building so the walls are faintly seen) lit her brighter than the walls
+        /// it is meant for. Asked of each point and spot light near her, every light message; a throw
+        /// switches the integration off, as any of its callbacks.
+        /// </summary>
+        public GameIntegration IgnoreLights(Func<Light, bool> ignore)
+        {
+            LightsIgnored = ignore;
             return this;
         }
 
