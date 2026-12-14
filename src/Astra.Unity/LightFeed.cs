@@ -705,7 +705,8 @@ namespace Astra.Unity
                 float d = Vector3.Distance(l.transform.position, chest);
                 if (d >= l.range) continue;
                 var c = Rgb(l);
-                float score = Falloff(l, d) * Cone(l, chest) * (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b) * DirectScale;
+                // HDRP's per-light dimmer as the send below has it: a lamp dimmed to nothing takes no slot.
+                float score = Falloff(l, d) * Cone(l, chest) * (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b) * DirectScale * Compat.LightDimmer(l);
                 // Held is decided HERE, before ranking: the rank and the hysteresis swap below both need it.
                 if (score > 0.01f) candidates.Add(new Candidate { Light = l, Score = score, Held = Held(l, camera, playerRoot) });
             }
