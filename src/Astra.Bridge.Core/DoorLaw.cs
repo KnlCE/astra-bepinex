@@ -46,6 +46,10 @@ namespace Astra.Bridge
         internal const float WallFor = 10f;
         /// <summary>A door whose spot before it is this near the one held is the same door, metres.</summary>
         internal const float SameWithin = 0.5f;
+        /// <summary>Walking up to a door and this near the spot before it (flat), a look along the leg that misses
+        /// it keeps it: near a door the line to her next corner can pass just by its edge, and letting it go
+        /// there and taking it up again had her walk to and fro a metre short of it, metres.</summary>
+        internal const float KeepWithin = 2.5f;
 
         float standFor, stood, waited, wallLeft;
 
@@ -68,16 +72,19 @@ namespace Astra.Bridge
 
         /// <summary>
         /// What the look at the leg found: <paramref name="found"/> a closed door, <paramref name="same"/> the one
-        /// held (its spot before it within <see cref="SameWithin"/>), <paramref name="isOpen"/> it is open already.
-        /// A door held is let go when the leg no longer has it; another one is taken up from the start.
+        /// held (its spot before it within <see cref="SameWithin"/>), <paramref name="isOpen"/> it is open already;
+        /// <paramref name="toSpot"/>, her distance from the held door's spot (flat). A door held is let go when the
+        /// leg no longer has it, unless she is walking up to it within <see cref="KeepWithin"/>; another one is
+        /// taken up from the start.
         /// </summary>
-        internal void Looked(bool found, bool same, bool isOpen)
+        internal void Looked(bool found, bool same, bool isOpen, float toSpot = float.MaxValue)
         {
             if (!found)
             {
                 // Past the door, or the leg moved off it: none held. A wall is kept while it lasts (the leg comes
-                // back to it while she stands before it).
-                if (Phase != DoorPhase.Wall) Reset();
+                // back to it while she stands before it), and so is a door she is about to reach.
+                if (Phase == DoorPhase.Wall || (Phase == DoorPhase.ToDoor && toSpot <= KeepWithin)) return;
+                Reset();
                 return;
             }
             if (same && Holds) return;

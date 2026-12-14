@@ -165,6 +165,12 @@ public class DoorLawTests
         law.Tick(Dt, 4f, 1.4f, false, out _, out _);
         law.Looked(true, same: false, isOpen: false);
         Assert.Equal(DoorPhase.ToDoor, law.Phase);
+        // Walking up to one and near it, a look that misses it keeps it; farther off, it is let go.
+        law = Closed();
+        law.Looked(false, false, false, toSpot: 1.0f);
+        Assert.Equal(DoorPhase.ToDoor, law.Phase);
+        law.Looked(false, false, false, toSpot: DoorLaw.KeepWithin + 1f);
+        Assert.Equal(DoorPhase.None, law.Phase);
         // A wall is kept while it lasts, even when a look misses it.
         law = Closed();
         law.Tick(Dt, 0.2f, 0f, false, out _, out _);

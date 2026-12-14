@@ -95,6 +95,9 @@ namespace Astra.Sdk
         public string WallBecause => law.Phase == DoorPhase.Wall ? wallBecause : null;
 
         string wallBecause;
+        // The last door said closed on her way, and when: the same one again soon is not said twice.
+        Vector3 notedAt;
+        float notedUntil;
 
         /// <summary>The door on the leg she walks (closed, opening, open or a wall); null when none is held.</summary>
         public DoorOnWay? Door => law.Holds ? door : (DoorOnWay?)null;
@@ -182,7 +185,7 @@ namespace Astra.Sdk
             {
                 if (!hint.TryDoor(her, corner, out var found))
                 {
-                    law.Looked(false, false, false);
+                    law.Looked(false, false, false, Flat(door.At - her));
                     return true;
                 }
                 bool same = law.Holds && Flat(found.At - door.At) <= DoorLaw.SameWithin;
@@ -191,7 +194,12 @@ namespace Astra.Sdk
                 if (!same)
                 {
                     door = found;
-                    if (!open) Note?.Invoke($"door: '{found.Name}' closed on her way, {Flat(found.At - her):0.0} m ahead; she opens it");
+                    if (!open && (Flat(found.At - notedAt) > DoorLaw.SameWithin || Time.time > notedUntil))
+                    {
+                        notedAt = found.At;
+                        notedUntil = Time.time + 5f;
+                        Note?.Invoke($"door: '{found.Name}' closed on her way, {Flat(found.At - her):0.0} m ahead; she opens it");
+                    }
                 }
                 return true;
             }
