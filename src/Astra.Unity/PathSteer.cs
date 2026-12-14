@@ -79,7 +79,8 @@ namespace Astra.Unity
             if (f.Paths == null)
             {
                 if (have || NoWayFor > 0) Reset();
-                return want;
+                // Straight at the goal: a closed door on that line is on her way too.
+                return Doors(f, her, goal, want, speed, dt, note, out var straight) ? straight : want;
             }
             sinceAsked += dt;
             if (PathLaw.Ask(sinceAsked, Flat(goal - askedFor), corners: !(have && cursor.Done)))
@@ -87,8 +88,8 @@ namespace Astra.Unity
             if (!have)
             {
                 NoWayFor += dt;
-                DoorWallFor = 0;
-                return want;
+                // No way, so straight at the goal: a locked door on that line is a wall, never walked through.
+                return Doors(f, her, goal, want, speed, dt, note, out var straight) ? straight : want;
             }
             NoWayFor = 0;
             cursor.Advance(her.x, her.z);
@@ -103,17 +104,30 @@ namespace Astra.Unity
             // A closed door of the game on the leg to the corner she heads for: up to the spot before it, a stand,
             // the game opens it, and on through it; one she may not open, or that does not open, is a wall she
             // stands before (held up there: her puff, in the follower). Never through it.
-            if (f.Doors != null && cursor.Next(out float cx, out float cy, out float cz))
-            {
-                doors.Note = note;
-                var step = doors.Step(f, her, speed, new Vector3(cx, cy, cz), out var spot);
-                DoorWallFor = step == DoorStep.Wall ? DoorWallFor + dt : 0;
-                if (step == DoorStep.Stand) return new Vector3(0, want.y, 0);
-                if (step != DoorStep.Walk) return ToSpot(her, spot, want, speed);
-            }
-            else DoorWallFor = 0;
+            if (cursor.Next(out float cx, out float cy, out float cz)
+                && Doors(f, her, new Vector3(cx, cy, cz), want, speed, dt, note, out var atDoor))
+                return atDoor;
             PathLaw.Steer(cursor, her.x, her.z, speed, want.x, want.z, out var x, out var z);
             return new Vector3(x, want.y, z);
+        }
+
+        /// <summary>The game's closed doors on the leg from <paramref name="her"/> to <paramref name="corner"/>
+        /// (<see cref="DoorWay"/>): true when one has her this frame, <paramref name="steered"/> then her way (to the
+        /// spot before it, or none while she stands there). Nothing at all without a door hint.</summary>
+        bool Doors(FrameContext f, Vector3 her, Vector3 corner, Vector3 want, float speed, float dt, Action<string> note, out Vector3 steered)
+        {
+            steered = want;
+            if (f.Doors == null)
+            {
+                DoorWallFor = 0;
+                return false;
+            }
+            doors.Note = note;
+            var step = doors.Step(f, her, speed, corner, out var spot);
+            DoorWallFor = step == DoorStep.Wall ? DoorWallFor + dt : 0;
+            if (step == DoorStep.Walk) return false;
+            steered = step == DoorStep.Stand ? new Vector3(0, want.y, 0) : ToSpot(her, spot, want, speed);
+            return true;
         }
 
         /// <summary><paramref name="want"/>'s pace (no faster) toward <paramref name="spot"/>, slowing into a stop
