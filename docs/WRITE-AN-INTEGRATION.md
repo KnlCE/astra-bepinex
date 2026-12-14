@@ -368,12 +368,14 @@ astra.UseDoors(new MyDoors());   // your IDoorHint: only what the game knows abo
 back; `At` is where she stands to open it, on her side; `Through` its far side; `Name` for the log):
 
 - `TryDoor(from, to, out door)`: the nearest closed door on the leg from her feet to her next corner, or
-  false. Asked four times a second at most while she walks. Return a locked door too.
+  false. Asked four times a second at most while she walks, and for every leg of the ways to the spots she may
+  stroll to. Return a locked door too.
 - `CanOpen(door, out standFor)`: whether she may open it now (not locked, and she acts in this game: in
   a game played with others, whatever rule your integration keeps for what changes the world), and how
   many seconds she stands at it first (as long as one of the game's creatures takes, about a second).
 - `Open(door)`: open it the game's own way, the one every player sees (the call its creatures make, not
-  a change of the door's state behind the game's back). Called once a door.
+  a change of the door's state behind the game's back). Called once each time she has stood at it: the same
+  door again when it did not open and she tries it later, so open it, never toggle it.
 - `IsOpen(door)`: whether it is open, whoever opened it (you, a creature). Asked every frame while she
   walks to it, stands at it or waits: open, she goes on at once.
 

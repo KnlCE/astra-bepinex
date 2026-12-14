@@ -31,8 +31,9 @@ namespace Astra.Sdk
         /// <summary>
         /// The nearest closed door on the leg from <paramref name="from"/> (her feet) to <paramref name="to"/> (her
         /// next corner), into <paramref name="door"/>. False when there is none. Asked every
-        /// <see cref="DoorWay.CheckEvery"/> at most while she walks, never every frame; it must not throw (if it
-        /// does, doors are left out from then on and it is logged once). A locked door is a closed door too:
+        /// <see cref="DoorWay.CheckEvery"/> at most while she walks, and for every leg of each way to a spot she
+        /// may stroll to (a few ways in one frame); it must not throw (if it does, doors are left out from then on
+        /// and it is logged once). A locked door is a closed door too:
         /// <see cref="CanOpen"/> says she may not.
         /// </summary>
         bool TryDoor(Vector3 from, Vector3 to, out DoorOnWay door);
@@ -40,11 +41,14 @@ namespace Astra.Sdk
         /// <summary>
         /// Whether she may open it now: not locked, and she acts in this game (alone in it, or whatever rule the game
         /// keeps for what changes its world). <paramref name="standFor"/>: seconds she stands at it first (one of the
-        /// game's creatures takes about a second). Asked once, when she has come to it.
+        /// game's creatures takes about a second). Asked when she has come to it: again for the same door after it
+        /// was a wall for a while, or after her walk started over.
         /// </summary>
         bool CanOpen(in DoorOnWay door, out float standFor);
 
-        /// <summary>Opens it the game's own way, the way every player in the game sees it open. Called once a door.</summary>
+        /// <summary>Opens it the game's own way, the way every player in the game sees it open. Called once each time
+        /// she has stood at it; the same door again when it did not open and she tries it again later, so open it,
+        /// never toggle it.</summary>
         void Open(in DoorOnWay door);
 
         /// <summary>It is open now, whoever opened it. Asked every frame while she walks to it, stands at it or
@@ -185,7 +189,7 @@ namespace Astra.Sdk
             {
                 if (!hint.TryDoor(her, corner, out var found))
                 {
-                    law.Looked(false, false, false, Flat(door.At - her));
+                    law.Looked(false, false, false, Flat(door.At - her), ByLeg(door.At, her, corner));
                     return true;
                 }
                 bool same = law.Holds && Flat(found.At - door.At) <= DoorLaw.SameWithin;
@@ -218,5 +222,18 @@ namespace Astra.Sdk
         }
 
         static float Flat(Vector3 v) => new Vector3(v.x, 0, v.z).magnitude;
+
+        /// <summary>The leg from <paramref name="her"/> to <paramref name="corner"/> passes within
+        /// <see cref="DoorLaw.KeepBy"/> of <paramref name="at"/> (flat), ahead of her.</summary>
+        static bool ByLeg(Vector3 at, Vector3 her, Vector3 corner)
+        {
+            var leg = new Vector2(corner.x - her.x, corner.z - her.z);
+            var to = new Vector2(at.x - her.x, at.z - her.z);
+            float len2 = leg.sqrMagnitude;
+            if (len2 < 1e-4f) return false;
+            float t = Vector2.Dot(to, leg) / len2;
+            if (t <= 0f) return false;
+            return (to - leg * Mathf.Min(1f, t)).magnitude <= DoorLaw.KeepBy;
+        }
     }
 }

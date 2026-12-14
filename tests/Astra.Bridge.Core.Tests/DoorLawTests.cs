@@ -125,6 +125,22 @@ public class DoorLawTests
     }
 
     [Fact]
+    public void An_open_door_found_shut_again_is_walked_up_to_again()
+    {
+        var law = new DoorLaw();
+        law.Looked(found: true, same: false, isOpen: true);
+        Assert.Equal(DoorPhase.Open, law.Phase);
+        // Still open on the next look: on.
+        law.Looked(found: true, same: true, isOpen: true);
+        Assert.Equal(DoorPhase.Open, law.Phase);
+        // Someone closed it before she went through: up to it again, never through it shut.
+        law.Looked(found: true, same: true, isOpen: false);
+        Assert.Equal(DoorPhase.ToDoor, law.Phase);
+        law.Tick(Dt, 0.3f, 0f, false, out bool arrived, out _);
+        Assert.True(arrived);
+    }
+
+    [Fact]
     public void Her_stand_is_the_games_up_to_a_limit()
     {
         var law = Closed();
@@ -171,6 +187,13 @@ public class DoorLawTests
         Assert.Equal(DoorPhase.ToDoor, law.Phase);
         law.Looked(false, false, false, toSpot: DoorLaw.KeepWithin + 1f);
         Assert.Equal(DoorPhase.None, law.Phase);
+        // Near it, but the leg turned away from it (you went back): let go; at it, kept whichever way.
+        law = Closed();
+        law.Looked(false, false, false, toSpot: 2f, byLeg: false);
+        Assert.Equal(DoorPhase.None, law.Phase);
+        law = Closed();
+        law.Looked(false, false, false, toSpot: DoorLaw.KeepBy - 0.2f, byLeg: false);
+        Assert.Equal(DoorPhase.ToDoor, law.Phase);
         // A wall is kept while it lasts, even when a look misses it.
         law = Closed();
         law.Tick(Dt, 0.2f, 0f, false, out _, out _);

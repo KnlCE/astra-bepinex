@@ -47,9 +47,14 @@ namespace Astra.Bridge
         /// <summary>A door whose spot before it is this near the one held is the same door, metres.</summary>
         internal const float SameWithin = 0.5f;
         /// <summary>Walking up to a door and this near the spot before it (flat), a look along the leg that misses
-        /// it keeps it: near a door the line to her next corner can pass just by its edge, and letting it go
-        /// there and taking it up again had her walk to and fro a metre short of it, metres.</summary>
+        /// it keeps it while the leg still passes by it (<see cref="KeepBy"/>): near a door the line to her next
+        /// corner can pass just by its edge, and letting it go there and taking it up again had her walk to and
+        /// fro a metre short of it, metres. A leg that turned away from it (you went back) lets it go: kept, she
+        /// walked away from you to open a door nobody went through.</summary>
         internal const float KeepWithin = 2.5f;
+        /// <summary>The leg passes this near the spot before the door (flat, ahead of her), metres; and within this
+        /// of the spot she keeps it whichever way the leg goes (she is at it).</summary>
+        internal const float KeepBy = 1f;
 
         float standFor, stood, waited, wallLeft;
 
@@ -73,21 +78,32 @@ namespace Astra.Bridge
         /// <summary>
         /// What the look at the leg found: <paramref name="found"/> a closed door, <paramref name="same"/> the one
         /// held (its spot before it within <see cref="SameWithin"/>), <paramref name="isOpen"/> it is open already;
-        /// <paramref name="toSpot"/>, her distance from the held door's spot (flat). A door held is let go when the
-        /// leg no longer has it, unless she is walking up to it within <see cref="KeepWithin"/>; another one is
-        /// taken up from the start.
+        /// <paramref name="toSpot"/>, her distance from the held door's spot (flat); <paramref name="byLeg"/>, the leg
+        /// still passes by that spot ahead of her (within <see cref="KeepBy"/>). A door held is let go when the leg
+        /// no longer has it, unless she is walking up to it within <see cref="KeepWithin"/> and the leg passes by
+        /// it, or she is at it; another one is taken up from the start. The one held, open, and found shut again
+        /// (you, or one of the game's creatures, closed it): she walks up to it again.
         /// </summary>
-        internal void Looked(bool found, bool same, bool isOpen, float toSpot = float.MaxValue)
+        internal void Looked(bool found, bool same, bool isOpen, float toSpot = float.MaxValue, bool byLeg = true)
         {
             if (!found)
             {
                 // Past the door, or the leg moved off it: none held. A wall is kept while it lasts (the leg comes
-                // back to it while she stands before it), and so is a door she is about to reach.
-                if (Phase == DoorPhase.Wall || (Phase == DoorPhase.ToDoor && toSpot <= KeepWithin)) return;
+                // back to it while she stands before it), and so is a door she is about to reach on her way.
+                if (Phase == DoorPhase.Wall) return;
+                if (Phase == DoorPhase.ToDoor && toSpot <= KeepWithin && (byLeg || toSpot <= KeepBy)) return;
                 Reset();
                 return;
             }
-            if (same && Holds) return;
+            if (same && Holds)
+            {
+                if (Phase == DoorPhase.Open && !isOpen)
+                {
+                    Reset();
+                    Phase = DoorPhase.ToDoor;
+                }
+                return;
+            }
             Reset();
             Phase = isOpen ? DoorPhase.Open : DoorPhase.ToDoor;
         }

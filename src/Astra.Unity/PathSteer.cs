@@ -204,7 +204,8 @@ namespace Astra.Unity
         /// <summary>
         /// A stroll's spot judged by the way to it (<see cref="PathLaw.JudgeStroll"/>), its corners from her
         /// into <paramref name="legs"/> (with no hint: her and the spot, the straight line). Without a hint
-        /// every spot is <see cref="StrollWay.Go"/>, as before. Changes nothing of the way she walks now.
+        /// every spot is <see cref="StrollWay.Go"/>, as before, unless a closed door is on the straight line.
+        /// Changes nothing of the way she walks now.
         /// </summary>
         internal StrollWay Stroll(FrameContext f, Vector3 her, Vector3 spot, System.Collections.Generic.List<Vector3> legs)
         {
@@ -213,7 +214,8 @@ namespace Astra.Unity
             {
                 legs.Add(her);
                 legs.Add(spot);
-                return StrollWay.Go;
+                // A stroll does not open doors, with no path hint either: she walks the straight line.
+                return f.Doors != null && ClosedDoorOn(f.Doors, legs) ? StrollWay.ClosedDoor : StrollWay.Go;
             }
             strollCursor.Clear();
             if (TryHint(f.Paths, her, spot, legs))
