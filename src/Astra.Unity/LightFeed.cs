@@ -781,19 +781,21 @@ namespace Astra.Unity
                                           (rays == 0 ? " (no shadow)" : $" ({raw:0.##} of {rays})"));
                 if (reach <= 0.01f) continue;
                 float d = Vector3.Distance(at, chest);
-                float window = Window(d, l.range);
                 // HDRP's per-light dimmer of what it gives surfaces, as the sun's (1 elsewhere).
                 var c = Rgb(l) * Compat.LightDimmer(l);
                 float peak = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
-                if (window <= 1e-4f || peak <= 1e-4f) continue;
-                // Its strength in the engine's law (inverse square, windowed to zero at the range),
-                // set so the engine gives at her chest what this pipeline gives there. The cone is the
-                // engine's to apply, per pixel.
-                float intensity = Falloff(l, d) * d * d / window * peak * DirectScale * reach;
+                if (peak <= 1e-4f) continue;
+                // Its strength in the engine's law (inverse square, windowed to zero at the range sent),
+                // set so the engine gives at her chest what this pipeline gives there, and over the rest of
+                // her as this pipeline does (LampLaw: a hard cut at the range is sent twice the range). The
+                // cone is the engine's to apply, per pixel.
+                float range = LampLaw.SentRange(l.range, fades: !HardCut(l));
+                float intensity = LampLaw.Intensity(Falloff(l, d), d, range) * peak * DirectScale * reach;
+                if (intensity <= 0) continue;
                 var lamp = new Lamp
                 {
                     Pos = Wire.Of(at),
-                    Range = Quantise(l.range),
+                    Range = Quantise(range),
                     Color = new Vec3(Quantise(c.r / peak), Quantise(c.g / peak), Quantise(c.b / peak)),
                     Intensity = Quantise(intensity),
                     Held = cand.Held,
@@ -875,20 +877,16 @@ namespace Astra.Unity
             {
                 // HDRP with the light's range attenuation off: the plain inverse square up to the range
                 // (clamped at a centimetre, as HDRP's), and nothing past it.
-                if (Physical && !Compat.SmoothRange(l)) return d < l.range ? 1f / Mathf.Max(d * d, 1e-4f) : 0f;
-                return Window(d, l.range) / Mathf.Max(d * d, 1e-4f); // URP and HDRP: inverse square, smooth window
+                if (HardCut(l)) return d < l.range ? 1f / Mathf.Max(d * d, 1e-4f) : 0f;
+                return LampLaw.Window(d, l.range) / Mathf.Max(d * d, 1e-4f); // URP and HDRP: inverse square, smooth window
             }
             float q = d / l.range;
             return 1f / (1f + 25f * q * q) * Mathf.Clamp01((1 - q) * 10f); // Built-in's falloff, to zero at the range
         }
 
-        /// <summary>The engine's window: the inverse square reaches zero at the range.</summary>
-        static float Window(float d, float range)
-        {
-            float q = d / range;
-            float w = Mathf.Clamp01(1 - q * q * q * q);
-            return w * w;
-        }
+        /// <summary>HDRP with the light's range attenuation off: the plain inverse square up to its range, and
+        /// nothing past it (<see cref="Compat.SmoothRange"/>).</summary>
+        bool HardCut(Light l) => Physical && !Compat.SmoothRange(l);
 
         /// <summary>A spot's angular falloff at <paramref name="p"/> (1 for a point light).</summary>
         static float Cone(Light l, Vector3 p)
