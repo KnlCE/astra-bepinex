@@ -242,9 +242,11 @@ namespace Astra.Unity
                     break;
                 case Mode.Roam:
                     want = RoamVelocity(her, dt);
-                    want = paths.Steer(f, her.Position, roamTo, want, gait.Speed, dt, Verbose ? Note : null);
-                    // No way to the stroll's spot, or a long way round to it: the stroll ends.
-                    if (paths.NoWayFor > 0 || (paths.Bent && PathLaw.StrollTooFarRound(paths.Remaining(her.Position),
+                    // A stroll does not open doors: one closed after its spot was chosen is a wall she stops
+                    // before, and the stroll ends.
+                    want = paths.Steer(f, her.Position, roamTo, want, gait.Speed, dt, Verbose ? Note : null, opensDoors: false);
+                    // No way to the stroll's spot, a closed door on it, or a long way round to it: the stroll ends.
+                    if (paths.NoWayFor > 0 || paths.AtDoor || (paths.Bent && PathLaw.StrollTooFarRound(paths.Remaining(her.Position),
                             new Vector3(roamTo.x - her.Position.x, 0, roamTo.z - her.Position.z).magnitude)))
                         roamLeft = Mathf.Min(roamLeft, 0.4f);
                     break;

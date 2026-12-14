@@ -46,6 +46,10 @@ namespace Astra.Unity
         /// up there, seconds (0 otherwise).</summary>
         internal float DoorWallFor { get; private set; }
 
+        /// <summary>A closed door of the game has her this frame: she walks to it, stands at it, or it is a wall
+        /// (<see cref="DoorWay"/>). A stroll ends on it, since a stroll does not open doors.</summary>
+        internal bool AtDoor { get; private set; }
+
         /// <summary>Why the door she stands before is a wall (<see cref="DoorWay.WallBecause"/>), null when none.</summary>
         internal string DoorWallBecause => DoorWallFor > 0 ? doors.WallBecause : null;
 
@@ -69,14 +73,16 @@ namespace Astra.Unity
             roundNotes.Reset();
             doors.Reset();
             DoorWallFor = 0;
+            AtDoor = false;
         }
 
         /// <summary>
         /// One frame: <paramref name="want"/> (her pacing's velocity toward <paramref name="goal"/>) along the
         /// way there from <paramref name="her"/>; unchanged without a hint, without a way, or on a straight one.
         /// </summary>
-        internal Vector3 Steer(FrameContext f, Vector3 her, Vector3 goal, Vector3 want, float speed, float dt, Action<string> note)
+        internal Vector3 Steer(FrameContext f, Vector3 her, Vector3 goal, Vector3 want, float speed, float dt, Action<string> note, bool opensDoors = true)
         {
+            doors.OpensDoors = opensDoors;
             if (f.Paths == null)
             {
                 if (have || NoWayFor > 0) Reset();
@@ -134,11 +140,13 @@ namespace Astra.Unity
             if (f.Doors == null)
             {
                 DoorWallFor = 0;
+                AtDoor = false;
                 return false;
             }
             doors.Note = note;
             var step = doors.Step(f, her, speed, corner, out var spot);
             DoorWallFor = step == DoorStep.Wall ? DoorWallFor + dt : 0;
+            AtDoor = step != DoorStep.Walk;
             if (step == DoorStep.Walk) return false;
             steered = step == DoorStep.Stand ? new Vector3(0, want.y, 0) : ToSpot(her, spot, want, speed);
             return true;
@@ -157,16 +165,27 @@ namespace Astra.Unity
         }
 
         /// <summary>A closed door on any leg of <paramref name="legs"/> (looked at only: nothing is opened). A hint
-        /// that throws finds none here; the walk's own <see cref="DoorWay"/> says so and leaves doors out.</summary>
-        static bool ClosedDoorOn(IDoorHint hint, List<Vector3> legs)
+        /// that throws, or gives a door it could not place, finds none, here and from then on: the walk's own
+        /// <see cref="DoorWay"/> says so once and leaves doors out.</summary>
+        bool ClosedDoorOn(IDoorHint hint, List<Vector3> legs)
         {
+            if (doors.HintFailed) return false;
             try
             {
                 for (int i = 1; i < legs.Count; i++)
-                    if (hint.TryDoor(legs[i - 1], legs[i], out var door) && !hint.IsOpen(in door)) return true;
+                {
+                    if (!hint.TryDoor(legs[i - 1], legs[i], out var door)) continue;
+                    if (!DoorWay.Placed(in door))
+                    {
+                        doors.LeaveOut(DoorWay.NotPlaced(in door));
+                        return false;
+                    }
+                    if (!hint.IsOpen(in door)) return true;
+                }
             }
-            catch (Exception)
+            catch (Exception e)
             {
+                doors.LeaveOut(e);
             }
             return false;
         }

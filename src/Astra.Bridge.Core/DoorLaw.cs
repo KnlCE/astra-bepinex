@@ -68,6 +68,13 @@ namespace Astra.Bridge
         /// off it), or walking on through an open one (past it, the next).</summary>
         internal bool Looks => Phase == DoorPhase.None || Phase == DoorPhase.ToDoor || Phase == DoorPhase.Open;
 
+        /// <summary>A door's spot is a number on every axis. One that is not (a hint's NaN for a door it could not
+        /// place) is a failed hint: walking to it, the distance never fell under <see cref="OpenWithin"/> and her
+        /// speed toward it was NaN.</summary>
+        internal static bool Placed(float x, float y, float z) =>
+            !float.IsNaN(x) && !float.IsInfinity(x) && !float.IsNaN(y) && !float.IsInfinity(y)
+            && !float.IsNaN(z) && !float.IsInfinity(z);
+
         /// <summary>A new walk: no door held.</summary>
         internal void Reset()
         {
