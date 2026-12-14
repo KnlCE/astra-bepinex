@@ -92,6 +92,19 @@ namespace Astra.Bridge
             }
         }
 
+        /// <summary>How many of the path's own corners she has passed (corners put in by <see cref="Ahead"/> not
+        /// counted): it grows when she is on a new leg of the path, not when she passes a corner round a body.</summary>
+        internal int PathIndex
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < Index && i < xs.Count; i++)
+                    if (!temporary[i]) n++;
+                return n;
+            }
+        }
+
         /// <summary>A corner put in by <see cref="Ahead"/> is still ahead of her.</summary>
         internal bool Rounding
         {

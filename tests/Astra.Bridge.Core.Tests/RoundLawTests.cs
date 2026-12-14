@@ -161,6 +161,31 @@ public class RoundLawTests
     }
 
     [Fact]
+    public void Passing_a_corner_round_a_body_is_no_new_leg_of_the_path()
+    {
+        var p = new PathCursor();
+        p.Add(0, 0, -3);
+        p.Add(0, 0, 3);
+        p.Add(4, 0, 3);
+        p.Advance(0, -3);
+        Assert.Equal(1, p.PathIndex);
+        // Round a cart at the origin: two corners on its +x side.
+        p.Ahead(1.2f, 0, -0.85f);
+        p.Ahead(1.2f, 0, 0.85f);
+        // She passes the first: Index moves on, the path's leg is the same (no look at once: the timer's).
+        int before = p.Index;
+        p.Advance(1.1f, -1.0f);
+        Assert.Equal(before + 1, p.Index);
+        Assert.Equal(1, p.PathIndex);
+        // Looked at again by the timer: the corners go, still the same leg.
+        p.Unround();
+        Assert.Equal(1, p.PathIndex);
+        // The path's own corner passed: a new leg.
+        p.Advance(0, 3);
+        Assert.Equal(2, p.PathIndex);
+    }
+
+    [Fact]
     public void Corners_put_in_ahead_are_walked_first_and_taken_out_again()
     {
         var p = new PathCursor();

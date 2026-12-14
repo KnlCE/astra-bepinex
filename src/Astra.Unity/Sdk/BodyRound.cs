@@ -74,15 +74,16 @@ namespace Astra.Sdk
             var feet = Feet ?? DefaultFeet;
             var flat = new Vector3(corner.x - from.x, 0, corner.z - from.z);
             float len = flat.magnitude;
+            Rigidbody body = null;
             if (f == null || len < 0.05f || !Cast(f, feet, Radius, from, flat / len, len, moving: true, out var hit)
-                || hit.rigidbody == null || !Box(hit.rigidbody, from.y + feet.StepUp, from.y + Height, out var box)
+                || (body = Astra.Unity.Compat.MovingBody(hit.collider)) == null || !Box(body, from.y + feet.StepUp, from.y + Height, out var box)
                 || box.Hx > RoundLaw.Largest || box.Hz > RoundLaw.Largest)
             {
                 Forget();
                 return false;
             }
             Body = hit.collider;
-            int id = hit.rigidbody.GetInstanceID();
+            int id = body.GetInstanceID();
             if (RoundLaw.Ways(from.x, from.z, corner.x, corner.z, box, Radius, RoundLaw.Room, id == lastBody ? Side : 0,
                     first, second) != Round.Ways)
             {
