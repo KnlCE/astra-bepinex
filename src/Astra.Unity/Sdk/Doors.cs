@@ -90,6 +90,12 @@ namespace Astra.Sdk
         float lookIn;
         bool threw;
 
+        /// <summary>Why the door held is a wall, for the log ("not hers to open now", "would not open in 2 s");
+        /// null when it is not one.</summary>
+        public string WallBecause => law.Phase == DoorPhase.Wall ? wallBecause : null;
+
+        string wallBecause;
+
         /// <summary>The door on the leg she walks (closed, opening, open or a wall); null when none is held.</summary>
         public DoorOnWay? Door => law.Holds ? door : (DoorOnWay?)null;
 
@@ -130,7 +136,11 @@ namespace Astra.Sdk
                 {
                     bool may = hint.CanOpen(in door, out float stand);
                     phase = law.Asked(may, stand);
-                    if (!may) Note?.Invoke($"door: '{door.Name}' would not open (not hers to open now); a wall");
+                    if (!may)
+                    {
+                        wallBecause = "not hers to open now";
+                        Note?.Invoke($"door: '{door.Name}' would not open ({wallBecause}); a wall");
+                    }
                 }
                 if (openNow) hint.Open(in door);
             }
@@ -142,7 +152,11 @@ namespace Astra.Sdk
             if (phase != was)
             {
                 if (phase == DoorPhase.Open) Note?.Invoke($"door: '{door.Name}' open, on");
-                else if (phase == DoorPhase.Wall && was == DoorPhase.Opening) Note?.Invoke($"door: '{door.Name}' would not open in {DoorLaw.OpenLimit:0} s; a wall");
+                else if (phase == DoorPhase.Wall && was == DoorPhase.Opening)
+                {
+                    wallBecause = $"would not open in {DoorLaw.OpenLimit:0} s";
+                    Note?.Invoke($"door: '{door.Name}' {wallBecause}; a wall");
+                }
             }
             switch (phase)
             {

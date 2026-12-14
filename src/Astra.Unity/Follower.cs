@@ -209,7 +209,7 @@ namespace Astra.Unity
                 || (player.Grounded && Mathf.Abs(toPlayer.y) > 8f) || stuck || feet.AirTime > 3f
                 || noWay || doorWall || round > PathLaw.LongerThan * s.TeleportDistance)
             {
-                if (Verbose) Note?.Invoke($"teleport: you {flat:0.0} away{(round > 0 ? $" ({round:0.0} round)" : "")}, {(stuck ? $"held up (her steps got her {got:0.0} of {stepped:0.0} in {heldFor:0.0} s, against {StoppedBy}), " : "")}in the air {feet.AirTime:0.0} s{(noWay ? $", no way for {paths.NoWayFor:0.0} s" : "")}{(doorWall ? $", before a door that will not open for {paths.DoorWallFor:0.0} s" : "")}");
+                if (Verbose) Note?.Invoke($"teleport: you {flat:0.0} away{(round > 0 ? $" ({round:0.0} round)" : "")}, {(stuck ? $"held up (her steps got her {got:0.0} of {stepped:0.0} in {heldFor:0.0} s, against {StoppedBy}), " : "")}in the air {feet.AirTime:0.0} s{(noWay ? $", no way for {paths.NoWayFor:0.0} s" : "")}{(doorWall ? $", before a door that is a wall ({paths.DoorWallBecause}) for {paths.DoorWallFor:0.0} s" : "")}");
                 f.Cues.Trigger("teleport_out");
                 vanishLeft = Vanish;
                 doneLeft = 0; // an arrival still settling: its teleport_done would cut this puff short

@@ -45,6 +45,9 @@ namespace Astra.Unity
         /// up there, seconds (0 otherwise).</summary>
         internal float DoorWallFor { get; private set; }
 
+        /// <summary>Why the door she stands before is a wall (<see cref="DoorWay.WallBecause"/>), null when none.</summary>
+        internal string DoorWallBecause => DoorWallFor > 0 ? doors.WallBecause : null;
+
         /// <summary>She walks a way round something (not a straight line).</summary>
         internal bool Bent => have && !cursor.Straight;
 
