@@ -7,7 +7,7 @@ namespace Astra.Bridge
     /// arithmetic with no Unity, so the tests run it; <c>Astra.Sdk.Footing</c> asks the game's physics
     /// for the ground and keeps one of these per body (the stock follower's and any brain's that walks
     /// her itself).
-    /// <para>Why one law (PEAK, 2026-12-12: on a plateau of basalt columns she fell into the cracks
+    /// <para>Why one law (PEAK: on a plateau of basalt columns she fell into the cracks
     /// between them and was put back in her puff after 3 s «in the air»; Lethal Company the same day:
     /// a drop off a ledge was a cut, never a fall). The follower and each integration's brain kept their
     /// own height; here is the one the follower keeps, for every brain.</para>
@@ -76,7 +76,7 @@ namespace Astra.Bridge
         /// A face above <paramref name="top"/> is none of hers: the disc is swept from a radius above
         /// <paramref name="top"/>, so its rim grazes the edge of a crate a little taller than her step while
         /// she stands beside it. Taken, that edge made the floor under her a «hole», the law found ground
-        /// above her step, and she fell, landed and fell again, several times a second (review, 2026-12-14).
+        /// above her step, and she fell, landed and fell again, several times a second.
         /// </summary>
         internal static int Choose(float top, float climbOut, float centre, float[] faces, int count)
         {

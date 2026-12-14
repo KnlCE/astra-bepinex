@@ -45,7 +45,8 @@ namespace Astra.Unity
         Light sun;
         float nextSearch, nextSend, nextLampSearch, nextSunScan, nextOpenAt = -1;
         float openShare;
-        string last, ambientSrc = "none";
+        string last, ambientSrc = "none", sunNote;
+        readonly List<string> sunNotes = new List<string>();
         readonly List<Light> sceneLights = new List<Light>();       // point/spot candidates for Lamps
         readonly List<Light> directionalLights = new List<Light>(); // directional candidates for suns
         readonly List<Candidate> candidates = new List<Candidate>();
@@ -55,7 +56,9 @@ namespace Astra.Unity
         readonly List<string> lampNotes = new List<string>(); // Detail: each lamp considered, with its reach
         Color lampFog; // what the sent lamps give the fog at her chest, in her light's scale
         Vector3? viewFrom; // the camera this message is for, where it stands (the fog's phase angle)
+        HashSet<int> lastIgnore = new HashSet<int>(); // this message's colliders that cast no shadow on her (hers, yours)
         readonly List<Sun> suns = new List<Sun>();                  // extra suns besides the primary
+        readonly List<Light> sunLights = new List<Light>();         // their lights, in the same order (her fog)
         readonly HashSet<int> lastLampIds = new HashSet<int>();
         readonly HashSet<int> newLampIds = new HashSet<int>();
         readonly Dictionary<int, float> sunVisible = new Dictionary<int, float>(); // per-light eased Visible (GetInstanceID)
@@ -93,6 +96,11 @@ namespace Astra.Unity
         /// density, its colour and the colour's kind (0: an albedo the light at her lights; 1: a tint of
         /// the sky; 2: a colour as it is). Null = no adapter; <c>enabled</c> false = no fog on the way.</summary>
         public Func<Vector3, (bool enabled, float density, Color color, int kind, float anisotropy, float probe)> PipelineFog { get; set; }
+
+        /// <summary>How far from the camera the pipeline draws a directional light's shadows (HDRP's Shadows
+        /// override); 0 or none = everywhere. Past it the game's sun lights everything, so it lights her
+        /// whatever stands between.</summary>
+        public Func<float> PipelineShadowDistance { get; set; }
 
         // The HDRP fog as last sent, eased toward the fog read now (BuildFog): a camera stepping into a
         // fog box changed the fog's density and colour four- to fivefold from one message to the next,
@@ -159,6 +167,7 @@ namespace Astra.Unity
                 return own;
             }
             viewFrom = camera != null ? camera.transform.position : (Vector3?)null;
+            lastIgnore = ignore ?? lastIgnore;
             points[0] = feet + Vector3.up * (0.92f * height); // head
             points[1] = feet + Vector3.up * (0.72f * height); // chest
             points[2] = feet + Vector3.up * (0.5f * height);  // hips
@@ -172,6 +181,8 @@ namespace Astra.Unity
                 FindDirectionals();
             }
 
+            sunNotes.Clear();
+            sunLights.Clear();
             if (chosen)
             {
                 // The integration owns the directional lights (its null means "no sun right now"):
@@ -193,6 +204,19 @@ namespace Astra.Unity
                 BuildSuns(chest, height, ignore, camera, playerRoot);
             }
             Sun? s = BuildSun(sun, chest, height, ignore);
+            // For the tester's line: how high the sun stands and what hides it from her chest.
+            sunNote = null;
+            if (Detail && wantSummary && sun != null && s.HasValue)
+            {
+                var toward = -sun.transform.forward;
+                float up = Mathf.Asin(Mathf.Clamp(toward.normalized.y, -1f, 1f)) * Mathf.Rad2Deg;
+                string by = s.Value.Visible < 1f ? Compat.ShadowedBy(chest, toward.normalized, 500f, ignore) : null;
+                float reach = PipelineShadowDistance?.Invoke() ?? 0f;
+                sunNote = $" ('{sun.name}', colour {s.Value.Color.X:0.##}/{s.Value.Color.Y:0.##}/{s.Value.Color.Z:0.##}" +
+                          (sun.useColorTemperature ? $" at {sun.colorTemperature:0} K" : "") + $", {up:0}° above the horizon" + (up <= -3f ? ", under it" : by != null ? $", hidden by {by}" : "") +
+                          (sun.shadows == LightShadows.None ? ", casts no shadow" : "") +
+                          (reach > 0f && viewFrom.HasValue ? $", her {Vector3.Distance(viewFrom.Value, chest):0} m from the camera, its shadows to {reach:0.#} m" : "") + ")";
+            }
 
             Ambient(chest);
             // A sky estimate from the sun's own openness, where the pipeline gave nothing of its own:
@@ -215,8 +239,8 @@ namespace Astra.Unity
             {
                 int held = 0;
                 foreach (var l in lamps) if (l.Held) held++;
-                Summary = $"sun {(s.HasValue ? $"{s.Value.Intensity:0.##} × visible {s.Value.Visible:0.##}" : "none")}" +
-                          (suns.Count > 0 ? $", +{suns.Count} sun{(suns.Count == 1 ? "" : "s")}" : "") +
+                Summary = $"sun {(s.HasValue ? $"{s.Value.Intensity:0.##} × visible {s.Value.Visible:0.##}{sunNote}" : "none")}" +
+                          (suns.Count > 0 ? $", +{suns.Count} sun{(suns.Count == 1 ? "" : "s")}" + (Detail && sunNotes.Count > 0 ? $" ({string.Join("; ", sunNotes)})" : "") : "") +
                           $", ambient {(r + g + b) / 3:0.####} ({ambientSrc}" +
                           (ambientSrc != "local" ? $", open {openShare:0.##}" : "") + ")" +
                           $", {lamps.Count} lamp(s) of {candidates.Count}" +
@@ -318,19 +342,31 @@ namespace Astra.Unity
                         // Her ambient (the cube's mean = the mean radiance an isotropic fog takes) is in the
                         // picture's scale with PostExposure; the sun's intensity and the lamps' light carry
                         // DirectScale (… / π), which holds PostExposure too.
-                        double sky = 0;
-                        if (sun.HasValue && open.HasValue)
+                        // Each sun lights the fog where its shadow does not fall: HDRP shadows every
+                        // voxel of the way from its shadow map, so the share is measured ALONG the camera's
+                        // way to her, not by the open sky above her (a sun on the horizon behind a hill
+                        // lit her fog blue at night while the game's stood dark). The extra suns too: a
+                        // shadowless fill lights all of it.
+                        double fr = 0, fg = 0, fb = 0;
+                        void AddSun(Light l, Sun su)
                         {
-                            float dimmer = Compat.LightDimmer(this.sun);
+                            float share = SunAlongWay(l, chest, open);
+                            if (share <= 0f) return;
+                            float dimmer = Compat.LightDimmer(l);
                             // The angle between the way to the sun and the camera's ray to her (HDRP's cosθ).
-                            float cos = viewFrom.HasValue && this.sun != null ? Vector3.Dot(-this.sun.transform.forward.normalized, (chest - viewFrom.Value).normalized) : 0f;
-                            sky = sun.Value.Intensity * open.Value * Math.PI * Phase(f.anisotropy, cos)
-                                  * (dimmer > 1e-4f ? Compat.VolumetricDimmer(this.sun) / dimmer : 1f);
+                            float cos = viewFrom.HasValue ? Vector3.Dot(-l.transform.forward.normalized, (chest - viewFrom.Value).normalized) : 0f;
+                            double lit = su.Intensity * share * Math.PI * Phase(f.anisotropy, cos)
+                                         * (dimmer > 1e-4f ? Compat.VolumetricDimmer(l) / dimmer : 1f);
+                            fr += su.Color.X * lit;
+                            fg += su.Color.Y * lit;
+                            fb += su.Color.Z * lit;
                         }
+                        if (sun.HasValue && this.sun != null) AddSun(this.sun, sun.Value);
+                        for (int i = 0; i < suns.Count && i < sunLights.Count; i++) AddSun(sunLights[i], suns[i]);
                         double probe = f.probe;
-                        cr = f.color.r * (ar * probe + lampFog.r + (sun.HasValue ? sun.Value.Color.X * sky : 0));
-                        cg = f.color.g * (ag * probe + lampFog.g + (sun.HasValue ? sun.Value.Color.Y * sky : 0));
-                        cb = f.color.b * (ab * probe + lampFog.b + (sun.HasValue ? sun.Value.Color.Z * sky : 0));
+                        cr = f.color.r * (ar * probe + lampFog.r + fr);
+                        cg = f.color.g * (ag * probe + lampFog.g + fg);
+                        cb = f.color.b * (ab * probe + lampFog.b + fb);
                         break;
                 }
                 float now = Time.unscaledTime;
@@ -374,6 +410,26 @@ namespace Astra.Unity
             }
         }
 
+        /// <summary>How much of the camera's way to her a sun lights: the share of four points along it
+        /// (eighths 1, 3, 5, 7) with no shadow caster toward it — all of it for a light with no shadow, and
+        /// past the distance the pipeline draws its shadows to. With no camera, the open sky above her.</summary>
+        float SunAlongWay(Light l, Vector3 chest, double? open)
+        {
+            if (l == null) return 0f;
+            if (l.shadows == LightShadows.None) return 1f;
+            if (!viewFrom.HasValue) return open.HasValue ? (float)open.Value : 0f;
+            var toward = -l.transform.forward.normalized;
+            float reach = PipelineShadowDistance?.Invoke() ?? 0f;
+            int lit = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                float t = (2 * i + 1) / 8f;
+                var p = Vector3.Lerp(viewFrom.Value, chest, t);
+                if ((reach > 0f && Vector3.Distance(viewFrom.Value, p) > reach) || !Compat.Shadowed(p, toward, 500f, lastIgnore)) lit++;
+            }
+            return lit / 4f;
+        }
+
         /// <summary>HDRP's Cornette-Shanks phase function for anisotropy <paramref name="g"/> at
         /// <paramref name="cos"/> (the way to the light · the camera's ray): what share of the light an
         /// isotropic-to-forward fog scatters toward the camera, per steradian; 1/(4π) averaged over every way.</summary>
@@ -393,13 +449,25 @@ namespace Astra.Unity
             var c = Rgb(l) * Compat.LightDimmer(l);
             float peak = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
             if (peak <= 1e-4f) return null;
+            // A light that casts no shadow (a fill light from one side, as games light a world with no
+            // ambient), or her past the distance the pipeline draws the sun's shadows to: nothing hides
+            // it, not even the ground under a sun below the horizon; the game lights its world so.
+            float raw = l.shadows == LightShadows.None || BeyondSunShadows(chest) ? 1f : SunVisible(chest, height, toward, ignore);
             return new Sun
             {
                 Dir = Wire.Of(toward.normalized),
                 Color = new Vec3(c.r / peak, c.g / peak, c.b / peak),
                 Intensity = Quantise(peak * DirectScale),
-                Visible = Quantise(Eased(l, SunVisible(chest, height, toward, ignore))),
+                Visible = Quantise(Eased(l, raw)),
             };
+        }
+
+        /// <summary>She stands farther from the camera than the pipeline draws the sun's shadows.</summary>
+        bool BeyondSunShadows(Vector3 chest)
+        {
+            if (!Physical || PipelineShadowDistance == null || !viewFrom.HasValue) return false;
+            float d = PipelineShadowDistance();
+            return d > 0f && Vector3.Distance(viewFrom.Value, chest) > d;
         }
 
         /// <summary>Eases a light's raw <see cref="SunVisible"/> toward what was just measured, at most
@@ -468,7 +536,16 @@ namespace Astra.Unity
             for (int i = 0; i < sunCandidates.Count && suns.Count < MaxSuns; i++)
             {
                 var built = BuildSun(sunCandidates[i].Light, chest, height, ignore);
-                if (built.HasValue) suns.Add(built.Value);
+                if (!built.HasValue) continue;
+                suns.Add(built.Value);
+                sunLights.Add(sunCandidates[i].Light);
+                if (Detail)
+                {
+                    var l = sunCandidates[i].Light;
+                    float up = Mathf.Asin(Mathf.Clamp(-l.transform.forward.normalized.y, -1f, 1f)) * Mathf.Rad2Deg;
+                    sunNotes.Add($"'{l.name}' {built.Value.Intensity:0.##} × visible {built.Value.Visible:0.##}, {up:0}°, colour {built.Value.Color.X:0.##}/{built.Value.Color.Y:0.##}/{built.Value.Color.Z:0.##}" +
+                                 (l.shadows == LightShadows.None ? ", no shadow" : ""));
+                }
             }
         }
 
@@ -628,7 +705,8 @@ namespace Astra.Unity
                 float d = Vector3.Distance(l.transform.position, chest);
                 if (d >= l.range) continue;
                 var c = Rgb(l);
-                float score = Falloff(l, d) * Cone(l, chest) * (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b) * DirectScale;
+                // HDRP's per-light dimmer as the send below has it: a lamp dimmed to nothing takes no slot.
+                float score = Falloff(l, d) * Cone(l, chest) * (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b) * DirectScale * Compat.LightDimmer(l);
                 // Held is decided HERE, before ranking: the rank and the hysteresis swap below both need it.
                 if (score > 0.01f) candidates.Add(new Candidate { Light = l, Score = score, Held = Held(l, camera, playerRoot) });
             }
@@ -703,18 +781,21 @@ namespace Astra.Unity
                                           (rays == 0 ? " (no shadow)" : $" ({raw:0.##} of {rays})"));
                 if (reach <= 0.01f) continue;
                 float d = Vector3.Distance(at, chest);
-                float window = Window(d, l.range);
-                var c = Rgb(l);
+                // HDRP's per-light dimmer of what it gives surfaces, as the sun's (1 elsewhere).
+                var c = Rgb(l) * Compat.LightDimmer(l);
                 float peak = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
-                if (window <= 1e-4f || peak <= 1e-4f) continue;
-                // Its strength in the engine's law (inverse square, windowed to zero at the range),
-                // set so the engine gives at her chest what this pipeline gives there. The cone is the
-                // engine's to apply, per pixel.
-                float intensity = Falloff(l, d) * d * d / window * peak * DirectScale * reach;
+                if (peak <= 1e-4f) continue;
+                // Its strength in the engine's law (inverse square, windowed to zero at the range sent),
+                // set so the engine gives at her chest what this pipeline gives there, and over the rest of
+                // her as this pipeline does (LampLaw: a hard cut at the range is sent twice the range). The
+                // cone is the engine's to apply, per pixel.
+                float range = LampLaw.SentRange(l.range, fades: !HardCut(l));
+                float intensity = LampLaw.Intensity(Falloff(l, d), d, range) * peak * DirectScale * reach;
+                if (intensity <= 0) continue;
                 var lamp = new Lamp
                 {
                     Pos = Wire.Of(at),
-                    Range = Quantise(l.range),
+                    Range = Quantise(range),
                     Color = new Vec3(Quantise(c.r / peak), Quantise(c.g / peak), Quantise(c.b / peak)),
                     Intensity = Quantise(intensity),
                     Held = cand.Held,
@@ -730,7 +811,10 @@ namespace Astra.Unity
                 // What the engine makes of it at her chest (intensity × window / d², its colour, the
                 // cone), as the fog around her scatters it: × π (DirectScale holds a Lambert's 1/π)
                 // × the phase function averaged over every way, 1/(4π), × its volumetric dimmer.
-                lampFog += c * (Falloff(l, d) * DirectScale * reach * Cone(l, chest) * 0.25f * Compat.VolumetricDimmer(l));
+                // The fog's own dimmer in place of the surfaces' (as the sun's fog has it).
+                float lightDimmer = Compat.LightDimmer(l);
+                lampFog += c * (Falloff(l, d) * DirectScale * reach * Cone(l, chest) * 0.25f
+                                * (lightDimmer > 1e-4f ? Compat.VolumetricDimmer(l) / lightDimmer : 1f));
                 newLampIds.Add(l.GetInstanceID());
             }
             lastLampIds.Clear();
@@ -776,6 +860,10 @@ namespace Astra.Unity
         /// own light.</summary>
         static bool Held(Light l, Camera camera, GameObject playerRoot)
         {
+            // Only a SPOT follows where the player looks (a flashlight). A point light on the player — a
+            // night vision, a glow round them — lights all round, her too (Lethal Company's night vision: a
+            // 4311 lm point light on the player that shows the walls round them; held, it left her black).
+            if (l.type != LightType.Spot) return false;
             var t = l.transform;
             if (camera != null && t.IsChildOf(camera.transform)) return true;
             return playerRoot != null && t.IsChildOf(playerRoot.transform);
@@ -786,18 +874,19 @@ namespace Astra.Unity
         float Falloff(Light l, float d)
         {
             if (Physical || GraphicsSettings.currentRenderPipeline != null)
-                return Window(d, l.range) / Mathf.Max(d * d, 1e-4f); // URP and HDRP: inverse square, smooth window
+            {
+                // HDRP with the light's range attenuation off: the plain inverse square up to the range
+                // (clamped at a centimetre, as HDRP's), and nothing past it.
+                if (HardCut(l)) return d < l.range ? 1f / Mathf.Max(d * d, 1e-4f) : 0f;
+                return LampLaw.Window(d, l.range) / Mathf.Max(d * d, 1e-4f); // URP and HDRP: inverse square, smooth window
+            }
             float q = d / l.range;
             return 1f / (1f + 25f * q * q) * Mathf.Clamp01((1 - q) * 10f); // Built-in's falloff, to zero at the range
         }
 
-        /// <summary>The engine's window: the inverse square reaches zero at the range.</summary>
-        static float Window(float d, float range)
-        {
-            float q = d / range;
-            float w = Mathf.Clamp01(1 - q * q * q * q);
-            return w * w;
-        }
+        /// <summary>HDRP with the light's range attenuation off: the plain inverse square up to its range, and
+        /// nothing past it (<see cref="Compat.SmoothRange"/>).</summary>
+        bool HardCut(Light l) => Physical && !Compat.SmoothRange(l);
 
         /// <summary>A spot's angular falloff at <paramref name="p"/> (1 for a point light).</summary>
         static float Cone(Light l, Vector3 p)
@@ -824,10 +913,15 @@ namespace Astra.Unity
         static Color Rgb(Light l)
         {
             var c = l.color;
+            if (QualitySettings.activeColorSpace == ColorSpace.Linear)
+                c = GraphicsSettings.lightsUseLinearIntensity ? c.linear * l.intensity : (c * l.intensity).linear;
+            else c *= l.intensity;
+            // The temperature's colour is linear already: Unity multiplies it in AFTER the filter colour
+            // goes linear (HDRP's own emissive and GI code do the same). Taken to linear with the filter,
+            // as it was, a 5000 K sun came out twice as saturated: her and her fog red in an orange haze.
             if (GraphicsSettings.lightsUseColorTemperature && l.useColorTemperature)
                 c *= Mathf.CorrelatedColorTemperatureToRGB(l.colorTemperature);
-            if (QualitySettings.activeColorSpace != ColorSpace.Linear) return c * l.intensity;
-            return GraphicsSettings.lightsUseLinearIntensity ? c.linear * l.intensity : (c * l.intensity).linear;
+            return c;
         }
 
         /// <summary>Is this light's light already in the light probes she is lit by? A BAKED light (and,

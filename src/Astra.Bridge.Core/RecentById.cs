@@ -9,8 +9,8 @@ namespace Astra.Bridge
     /// engine sends back names the camera it was drawn for, and the compositor needs that camera's pose.
     /// <para>It held the last 64 cameras until 0.8.1. That is a second at 60 FPS, and less than 0.2 s
     /// for a game running uncapped at several hundred: every picture then came back after its camera
-    /// had been pushed out, and she was never drawn while the game had the focus (Valheim, Windows,
-    /// 2026-11-16). An age means the same thing at any frame rate.</para>
+    /// had been pushed out, and she was never drawn while the game had the focus (Valheim,
+    /// Windows). An age means the same thing at any frame rate.</para>
     /// <para>Ids are expected to rise by one per entry (a sequence), so each id has its own slot until
     /// <see cref="Capacity"/> newer ones have been put: a game sending more than that within
     /// <see cref="MaxAge"/> loses its oldest entries early, never a newer one. Not thread-safe.</para>

@@ -10,7 +10,7 @@ namespace Astra.Bridge
     /// <item>Once open it is held while she can be drawn and is on in this game. HIDING her (the
     /// toggle key, <c>Driver.Visible</c>) keeps it. While she is hidden, the link is in the same state
     /// as in a menu: no camera is sent, only the keep-alive. Closing it on a hide let a games-only engine
-    /// exit 8 s later, and only a restart of the game brought her back (PEAK, 2026-12-11). A desktop
+    /// exit 8 s later, and only a restart of the game brought her back (PEAK). A desktop
     /// Astra came out of the game instead, on top of it.</item>
     /// <item><c>General.Enabled</c> = false means "off in this game", not hidden: the link is let go,
     /// and a desktop Astra takes her back. A games-only engine exits then, as it does when the game

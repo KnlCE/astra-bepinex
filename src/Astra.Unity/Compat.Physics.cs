@@ -58,6 +58,24 @@ namespace Astra.Unity
             return false;
         }
 
+        /// <summary>For a log: the nearest shadow caster along the ray (as <see cref="Shadowed"/> finds them),
+        /// its name and distance; null when nothing casts one there.</summary>
+        public static string ShadowedBy(Vector3 origin, Vector3 dir, float distance, HashSet<int> ignore)
+        {
+            int n = Physics.RaycastNonAlloc(origin, dir, PhysicsQuery.Hits, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            Collider best = null;
+            float at = float.MaxValue;
+            for (int i = 0; i < n; i++)
+            {
+                var h = PhysicsQuery.Hits[i];
+                var c = h.collider;
+                if (c == null || h.distance <= 0 || h.distance >= at || ignore.Contains(c.GetInstanceID()) || !CastsShadow(c)) continue;
+                best = c;
+                at = h.distance;
+            }
+            return best == null ? null : $"'{best.name}' at {at:0} m";
+        }
+
         /// <summary>Forgets every shadow-caster verdict, positive and negative: a new session may
         /// find different casters where the same collider ids sat before.</summary>
         public static void ClearShadowCache()
@@ -102,7 +120,28 @@ namespace Astra.Unity
         static readonly Dictionary<int, Component> dimmerComponent = new Dictionary<int, Component>();
         static readonly Dictionary<int, PropertyInfo> dimmerProperty = new Dictionary<int, PropertyInfo>();
         static readonly Dictionary<int, PropertyInfo> volumetricProperty = new Dictionary<int, PropertyInfo>();
+        static readonly Dictionary<int, PropertyInfo> rangeProperty = new Dictionary<int, PropertyInfo>();
 #endif
+
+        /// <summary>HDRP's <c>HDAdditionalLightData.applyRangeAttenuation</c>: true (the usual) when the light
+        /// fades smoothly to zero at its range, false when it keeps the plain inverse square up to the range
+        /// and stops there. True where there is none, and always under IL2CPP, as <see cref="LightDimmer"/>.</summary>
+        public static bool SmoothRange(Light l)
+        {
+#if IL2CPP
+            return true;
+#else
+            var comp = HdLight(l);
+            if (comp == null) return true;
+            int id = l.GetInstanceID();
+            if (!rangeProperty.TryGetValue(id, out var prop))
+            {
+                prop = comp.GetType().GetProperty("applyRangeAttenuation");
+                rangeProperty[id] = prop;
+            }
+            return prop == null || prop.PropertyType != typeof(bool) || (bool)prop.GetValue(comp, null);
+#endif
+        }
 
         /// <summary>HDRP's per-light multiplier of what the light gives the volumetric fog
         /// (<c>HDAdditionalLightData.volumetricDimmer</c>) — the fog's, where <see cref="LightDimmer"/> is
@@ -133,7 +172,21 @@ namespace Astra.Unity
         /// <summary>A float property of the light's <c>HDAdditionalLightData</c>; 1 where there is none.</summary>
         static float HdLightFloat(Light l, string name, Dictionary<int, PropertyInfo> properties)
         {
-            if (l == null) return 1f;
+            var comp = HdLight(l);
+            if (comp == null) return 1f;
+            int id = l.GetInstanceID();
+            if (!properties.TryGetValue(id, out var prop))
+            {
+                prop = comp.GetType().GetProperty(name);
+                properties[id] = prop;
+            }
+            return prop != null && prop.PropertyType == typeof(float) ? (float)prop.GetValue(comp, null) : 1f;
+        }
+
+        /// <summary>The light's <c>HDAdditionalLightData</c>, found once per light; null where there is none.</summary>
+        static Component HdLight(Light l)
+        {
+            if (l == null) return null;
             int id = l.GetInstanceID();
             if (!dimmerComponent.TryGetValue(id, out var comp))
             {
@@ -143,16 +196,10 @@ namespace Astra.Unity
                     comp = c;
                     break;
                 }
-                if (dimmerComponent.Count > 4096) { dimmerComponent.Clear(); dimmerProperty.Clear(); volumetricProperty.Clear(); }
+                if (dimmerComponent.Count > 4096) { dimmerComponent.Clear(); dimmerProperty.Clear(); volumetricProperty.Clear(); rangeProperty.Clear(); }
                 dimmerComponent[id] = comp; // null cached too: no HDAdditionalLightData on this light
             }
-            if (comp == null) return 1f;
-            if (!properties.TryGetValue(id, out var prop))
-            {
-                prop = comp.GetType().GetProperty(name);
-                properties[id] = prop;
-            }
-            return prop != null && prop.PropertyType == typeof(float) ? (float)prop.GetValue(comp, null) : 1f;
+            return comp;
         }
 #endif
 
@@ -181,7 +228,7 @@ namespace Astra.Unity
         /// first, by a ray — unless there it is a hole deeper than <paramref name="climbOut"/> below the ground
         /// around it, or no ground at all: then the highest walkable face under a disc of
         /// <paramref name="radius"/> (a sphere swept down), so a crack narrower than the disc is no hole
-        /// (PEAK's basalt columns, 2026-12-12: a thin ray fell between them). The centre wins otherwise, so
+        /// (PEAK's basalt columns: a thin ray fell between them). The centre wins otherwise, so
         /// beside a kerb or a crate lower than a step she stands on the ground under her, not on the kerb's
         /// edge a disc away. Where the sphere meets an EDGE its normal points from the edge to its centre,
         /// not up the face (a column's rim read as a wall): each face it met is read again by a short ray
@@ -247,6 +294,31 @@ namespace Astra.Unity
             return pick != Astra.Bridge.FootingLaw.Nothing;
         }
 
+        static bool bodiesUnread;
+
+        /// <summary>The rigidbody a collider moves with when the physics moves it (not kinematic: a cart, a crate,
+        /// a ragdoll); null for one that does not. Read for her every frame she follows, in every game: when this
+        /// game's interop cannot read a collider's rigidbody (a getter it stripped), every collider is taken as
+        /// still from then on, said once, and she follows as before.</summary>
+        public static Rigidbody MovingBody(Collider c)
+        {
+            if (c == null || bodiesUnread) return null;
+            try
+            {
+                var body = c.attachedRigidbody;
+                return body != null && !body.isKinematic ? body : null;
+            }
+            catch (System.Exception e)
+            {
+                bodiesUnread = true;
+                Astra.Sdk.AstraSdk.Warn?.Invoke($"this game's colliders do not say their rigidbody ({e.GetType().Name}: {e.Message}); bodies that move are taken as still");
+                return null;
+            }
+        }
+
+        /// <summary>The physics moves this collider's body (<see cref="MovingBody"/>).</summary>
+        public static bool Moves(Collider c) => MovingBody(c) != null;
+
         // Started inside it (distance 0, no point): a wall she stands against, not ground below.
         static bool Counts(RaycastHit h, HashSet<int> ignore, bool skipMovingBodies)
         {
@@ -258,7 +330,37 @@ namespace Astra.Unity
             return body == null || body.isKinematic;
         }
 
-        static bool Nearest(int n, HashSet<int> ignore, out RaycastHit nearest)
+        /// <summary>The nearest body the physics moves (a rigidbody that is not kinematic: a cart, a crate, a
+        /// ragdoll) a capsule swept along <paramref name="dir"/> meets, skipping <paramref name="ignore"/>; the
+        /// rest of what it meets is not looked at. A game's path map (a baked mesh) leaves such bodies out:
+        /// they move.</summary>
+        public static bool CapsuleCastMoving(Vector3 p1, Vector3 p2, float radius, Vector3 dir, float distance, int mask, HashSet<int> ignore, out RaycastHit nearest)
+        {
+            int n = Physics.CapsuleCastNonAlloc(p1, p2, radius, dir, PhysicsQuery.Hits, distance, mask, QueryTriggerInteraction.Ignore);
+            return Nearest(n, ignore, out nearest, movingOnly: true);
+        }
+
+        /// <summary>A rigidbody's own colliders (on it and on its children, not on a child body of its own),
+        /// triggers left out, into <paramref name="into"/> (cleared first).</summary>
+        public static void BodyColliders(Rigidbody body, List<Collider> into)
+        {
+            into.Clear();
+            if (body == null) return;
+            int id = body.GetInstanceID();
+#if IL2CPP
+            if (!Exists<Collider>()) return;
+            foreach (var o in body.GetComponentsInChildren(Il2CppType.Of<Collider>(), false))
+            {
+                var c = o.TryCast<Collider>();
+                if (c != null && !c.isTrigger && c.attachedRigidbody != null && c.attachedRigidbody.GetInstanceID() == id) into.Add(c);
+            }
+#else
+            foreach (var c in body.GetComponentsInChildren<Collider>(false))
+                if (!c.isTrigger && c.attachedRigidbody != null && c.attachedRigidbody.GetInstanceID() == id) into.Add(c);
+#endif
+        }
+
+        static bool Nearest(int n, HashSet<int> ignore, out RaycastHit nearest, bool movingOnly = false)
         {
             nearest = default;
             bool found = false;
@@ -270,6 +372,7 @@ namespace Astra.Unity
                 // A cast that starts inside a collider reports it at distance 0 with no point: that is
                 // her standing in the geometry, not something ahead of her.
                 if (h.distance <= 0f && h.point == Vector3.zero) continue;
+                if (movingOnly && !Moves(c)) continue;
                 if (found && h.distance >= nearest.distance) continue;
                 nearest = h;
                 found = true;

@@ -8,9 +8,8 @@ namespace Astra.Bridge
     /// (astra-reshade's runners/redengine/common/follow.hpp, its runners/unreal AstraUE). Plain
     /// arithmetic in the horizontal plane (x, z) with no Unity, so the tests run it; its face for an
     /// integration is <c>Astra.Sdk.Gait</c>, and the stock follower walks by it.
-    /// The owner, 2026-12-06: «разгоняется она очень не естественно, вместо того чтобы плавно
-    /// разгоняться когда отстаёт, она делает это очень быстро, лишь бы как можно скорее догнать …
-    /// слишком большую скорость развивает, и это касается всех игр» — her velocity used to ease toward
+    /// Why: she sped up unnaturally when she fell behind, as fast as she could to catch up, and too
+    /// fast, in every game — her velocity used to ease toward
     /// yours plus 1.2× the gap at 10 units/s², which took her from a stand to MaxSpeed in 0.7 s.
     /// </summary>
     internal static class GaitLaw
@@ -76,7 +75,7 @@ namespace Astra.Bridge
 
         /// <summary>The speed she slows into a stop <paramref name="left"/> units on at: Arrive's, begun
         /// her gait's own lag (SpeedTau) earlier — from the plain law she still walked ~0.7 where a
-        /// stroll ended and ran 0.3–0.5 past it (2026-12-06).</summary>
+        /// stroll ended and ran 0.3–0.5 past it.</summary>
         internal static float ArriveSpeed(float speed, float left) =>
             (float)Math.Sqrt(2 * Arrive * Math.Max(0, left - speed * SpeedTau));
 

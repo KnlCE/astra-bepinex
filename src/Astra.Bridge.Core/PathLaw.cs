@@ -11,7 +11,7 @@ namespace Astra.Bridge
     /// (<c>Astra.Unity.PathSteer</c>). The rule it keeps: a straight path (one leg, the corner is the goal)
     /// changes nothing — on open ground she walks as before; only a bent one turns her want toward its
     /// next corner, at the same pace, slowed into the turn (a sharp turn almost at a walk: at speed her
-    /// gait's arc would catch the door's jamb). Why a path at all (R.E.P.O., live check 2026-12-11): going
+    /// gait's arc would catch the door's jamb). Why a path at all (R.E.P.O.): going
     /// straight, she stumbled at every turn and bump and pressed into nearly every doorway.
     /// </summary>
     internal sealed class PathCursor
@@ -25,6 +25,8 @@ namespace Astra.Bridge
         internal const float Steepest = 1f;
 
         readonly List<float> xs = new List<float>(), ys = new List<float>(), zs = new List<float>();
+        // Which corners are put in for a while (her way round a body the physics moves: RoundLaw), not the hint's.
+        readonly List<bool> temporary = new List<bool>();
 
         /// <summary>The corner she heads for.</summary>
         internal int Index { get; private set; }
@@ -39,6 +41,7 @@ namespace Astra.Bridge
             xs.Clear();
             ys.Clear();
             zs.Clear();
+            temporary.Clear();
             Index = 0;
         }
 
@@ -47,6 +50,70 @@ namespace Astra.Bridge
             xs.Add(x);
             ys.Add(y);
             zs.Add(z);
+            temporary.Add(false);
+        }
+
+        /// <summary>The corner she heads for; false with none left.</summary>
+        internal bool Next(out float x, out float y, out float z)
+        {
+            x = y = z = 0;
+            if (Done) return false;
+            x = xs[Index];
+            y = ys[Index];
+            z = zs[Index];
+            return true;
+        }
+
+        /// <summary>A corner put in for a while just ahead of the one she heads for, after any put in so before
+        /// it: her way round a body the physics moves on the leg there (<see cref="RoundLaw"/>). The leg is
+        /// looked at again a few times a second: <see cref="Unround"/> takes these out first.</summary>
+        internal void Ahead(float x, float y, float z)
+        {
+            int at = Index;
+            while (at < xs.Count && temporary[at]) at++;
+            xs.Insert(at, x);
+            ys.Insert(at, y);
+            zs.Insert(at, z);
+            temporary.Insert(at, true);
+        }
+
+        /// <summary>Corners put in by <see cref="Ahead"/> are taken out, passed ones too: she heads for the
+        /// path's own corner she was going round to.</summary>
+        internal void Unround()
+        {
+            for (int i = xs.Count - 1; i >= 0; i--)
+            {
+                if (!temporary[i]) continue;
+                xs.RemoveAt(i);
+                ys.RemoveAt(i);
+                zs.RemoveAt(i);
+                temporary.RemoveAt(i);
+                if (i < Index) Index--;
+            }
+        }
+
+        /// <summary>How many of the path's own corners she has passed (corners put in by <see cref="Ahead"/> not
+        /// counted): it grows when she is on a new leg of the path, not when she passes a corner round a body.</summary>
+        internal int PathIndex
+        {
+            get
+            {
+                int n = 0;
+                for (int i = 0; i < Index && i < xs.Count; i++)
+                    if (!temporary[i]) n++;
+                return n;
+            }
+        }
+
+        /// <summary>A corner put in by <see cref="Ahead"/> is still ahead of her.</summary>
+        internal bool Rounding
+        {
+            get
+            {
+                for (int i = Index; i < xs.Count; i++)
+                    if (temporary[i]) return true;
+                return false;
+            }
         }
 
         /// <summary>From her place (<paramref name="hx"/>, <paramref name="hz"/>): past every corner she is
@@ -89,12 +156,7 @@ namespace Astra.Bridge
         internal float TurnAt(float hx, float hz)
         {
             if (Index >= xs.Count - 1) return 0;
-            float ax = xs[Index] - hx, az = zs[Index] - hz;
-            float bx = xs[Index + 1] - xs[Index], bz = zs[Index + 1] - zs[Index];
-            float la = (float)Math.Sqrt(ax * ax + az * az), lb = (float)Math.Sqrt(bx * bx + bz * bz);
-            if (la < 1e-4f || lb < 1e-4f) return 0;
-            float cos = (ax * bx + az * bz) / (la * lb);
-            return (float)Math.Acos(cos < -1 ? -1 : cos > 1 ? 1 : cos);
+            return PathLaw.Turn(xs[Index] - hx, zs[Index] - hz, xs[Index + 1] - xs[Index], zs[Index + 1] - zs[Index]);
         }
 
         /// <summary>How far she still walks along it from (<paramref name="hx"/>, <paramref name="hz"/>),
@@ -130,11 +192,30 @@ namespace Astra.Bridge
             return true;
         }
 
+        /// <summary>How far its last corner is from (<paramref name="x"/>, <paramref name="z"/>), horizontally
+        /// (infinity with no corner).</summary>
+        internal float EndOff(float x, float z) => xs.Count == 0 ? float.PositiveInfinity : Flat(x, z, xs.Count - 1);
+
         float Flat(float hx, float hz, int i)
         {
             float x = xs[i] - hx, z = zs[i] - hz;
             return (float)Math.Sqrt(x * x + z * z);
         }
+    }
+
+    /// <summary>What the way to a stroll's spot says of it (<see cref="PathLaw.JudgeStroll"/>).</summary>
+    internal enum StrollWay
+    {
+        /// <summary>She walks there.</summary>
+        Go,
+        /// <summary>The hint found no way there.</summary>
+        NoWay,
+        /// <summary>The way ends short of the spot (the hint's walkable spot nearest it is too far off).</summary>
+        ShortOfIt,
+        /// <summary>A jump or a ledge on the way.</summary>
+        Jump,
+        /// <summary>A long way round for a stroll.</summary>
+        TooFarRound,
     }
 
     internal static class PathLaw
@@ -188,6 +269,28 @@ namespace Astra.Bridge
         /// never sends her to you in her puff: ea's review of #20).</summary>
         internal static bool StrollTooFarRound(float round, float straight) => round > LongerThan * straight + 1f;
 
+        /// <summary>A stroll's way may end this far from its spot, metres: the mesh keeps off walls by its
+        /// creatures' radius, and she walks the last bit straight.</summary>
+        internal const float StrollEndWithin = 1f;
+
+        /// <summary>
+        /// Whether she strolls to a spot (<paramref name="sx"/>, <paramref name="sz"/>) in a game with a path
+        /// hint, by the way it found from her (<paramref name="way"/>, empty for none; advanced here from her
+        /// place): only a spot with a whole way she walks. Picked by sight alone, a spot often had none (R.E.P.O.:
+        /// 62 strolls given up short, 13 times "no way, straight at it" on setting off,
+        /// and she pressed into what was between).
+        /// </summary>
+        internal static StrollWay JudgeStroll(PathCursor way, float hx, float hy, float hz, float sx, float sz)
+        {
+            if (way.Count == 0) return StrollWay.NoWay;
+            if (way.EndOff(sx, sz) > StrollEndWithin) return StrollWay.ShortOfIt;
+            way.Advance(hx, hz);
+            if (!way.Passable(hx, hy, hz)) return StrollWay.Jump;
+            float straight = (float)Math.Sqrt((sx - hx) * (sx - hx) + (sz - hz) * (sz - hz));
+            if (!way.Straight && StrollTooFarRound(way.Remaining(hx, hz), straight)) return StrollWay.TooFarRound;
+            return StrollWay.Go;
+        }
+
         /// <summary>Whether to ask for the path again.</summary>
         internal static bool Ask(float sinceAsked, float goalMoved, bool corners) =>
             !corners || sinceAsked >= AskEvery || goalMoved > AskMoved;
@@ -199,6 +302,29 @@ namespace Astra.Bridge
         {
             float a = GaitLaw.ArriveSpeed(speed, distance), c = CornerSpeed(turn);
             return (float)Math.Sqrt(a * a + c * c);
+        }
+
+        /// <summary>
+        /// <see cref="CornerCap"/> for a walk from (<paramref name="hx"/>, <paramref name="hz"/>) at
+        /// <paramref name="speed"/> toward the corner (<paramref name="cx"/>, <paramref name="cz"/>) she walks
+        /// on past, to (<paramref name="nx"/>, <paramref name="nz"/>): the distance and the turn read from
+        /// the three points (<c>Astra.Sdk.Gait.CornerPace</c>, for a brain's own walk along a path).
+        /// </summary>
+        internal static float CornerPace(float speed, float hx, float hz, float cx, float cz, float nx, float nz)
+        {
+            float ax = cx - hx, az = cz - hz;
+            return CornerCap(speed, (float)Math.Sqrt(ax * ax + az * az), Turn(ax, az, nx - cx, nz - cz));
+        }
+
+        /// <summary>The turn, radians (0 straight on, π back), from the way (<paramref name="ax"/>,
+        /// <paramref name="az"/>) onto the way (<paramref name="bx"/>, <paramref name="bz"/>); 0 when either
+        /// is next to nothing long.</summary>
+        internal static float Turn(float ax, float az, float bx, float bz)
+        {
+            float la = (float)Math.Sqrt(ax * ax + az * az), lb = (float)Math.Sqrt(bx * bx + bz * bz);
+            if (la < 1e-4f || lb < 1e-4f) return 0;
+            float cos = (ax * bx + az * bz) / (la * lb);
+            return (float)Math.Acos(cos < -1 ? -1 : cos > 1 ? 1 : cos);
         }
 
         /// <summary>The fastest she takes a turn of <paramref name="turn"/> radians: CornerTop straight on,

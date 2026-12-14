@@ -5,7 +5,7 @@ using Xunit;
 
 /// <summary>
 /// <see cref="GaitLaw"/>: her gait sets off gently, stops quicker, turns at speed in an arc and never
-/// runs past the speed she wants (the owner, 2026-12-06: she went from a stand to MaxSpeed in 0.7 s).
+/// runs past the speed she wants (she went from a stand to MaxSpeed in 0.7 s).
 /// </summary>
 public class GaitLawTests
 {

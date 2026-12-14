@@ -6,7 +6,7 @@ using Xunit;
 /// <summary>
 /// <see cref="PathLaw"/> and <see cref="PathCursor"/>: a straight path changes nothing, a bent one turns
 /// her want toward its next corner at the same pace and slows her into a sharp turn, corners are passed
-/// in order, and a jump on the way is no way (ea's notes for the path hint, 2026-12-11).
+/// in order, and a jump on the way is no way.
 /// </summary>
 public class PathLawTests
 {
@@ -70,6 +70,48 @@ public class PathLawTests
         Assert.Equal((float)Math.Sqrt(a * a + c * c), cap, 4);
         // At the corner itself, the corner's own speed.
         Assert.Equal(c, PathLaw.CornerCap(2.5f, 0, right), 4);
+    }
+
+    [Fact]
+    public void A_brain_walking_a_right_angle_by_the_corner_after_keeps_to_the_path()
+    {
+        // Read from three points, the cap is the follower's own.
+        float right = (float)(Math.PI / 2);
+        Assert.Equal(PathLaw.CornerCap(2.5f, 2f, right), PathLaw.CornerPace(2.5f, 0, 0, 2, 0, 2, 5), 4);
+        Assert.True(PathLaw.CornerPace(2.5f, 0, 0, 2, 0, 4, 0) >= PathLaw.CornerTop - 1e-3f, "straight on is no turn");
+        // Walked by her gait at 3 a second, round (4, 0) onto (4, 4); the corner counts as passed within
+        // 0.4. At full pace her arc swung her a metre off the path; slowed by the cap, she keeps to it.
+        Assert.True(Wide(capped: false) > 0.6f, $"the uncapped walk swung only {Wide(false)} off");
+        Assert.True(Wide(capped: true) < 0.3f, $"slowed into the turn she still swung {Wide(true)} off");
+    }
+
+    // How far off the path (0, 0)-(4, 0)-(4, 4) she gets walking it at 3 a second by her gait.
+    static float Wide(bool capped)
+    {
+        float x = 0, z = 0, heading = 0, speed = 0, change = 0, wide = 0;
+        const float dt = 1f / 60, pace = 3f;
+        bool past = false;
+        for (int i = 0; i < 60 * 10 && z < 3.5f; i++)
+        {
+            if (!past && (Math.Abs(4 - x) < 0.4f && Math.Abs(z) < 0.4f || x >= 4)) past = true;
+            float tx = 4, tz = past ? 4 : 0;
+            float dx = tx - x, dz = tz - z, d = (float)Math.Sqrt(dx * dx + dz * dz);
+            float v = !past && capped ? Math.Min(pace, PathLaw.CornerPace(speed, x, z, 4, 0, 4, 4)) : pace;
+            GaitLaw.Step(ref heading, ref speed, ref change, dx / d * v, dz / d * v, dt);
+            x += (float)Math.Cos(heading) * speed * dt;
+            z += (float)Math.Sin(heading) * speed * dt;
+            wide = Math.Max(wide, Math.Min(Off(x, z, 0, 0, 4, 0), Off(x, z, 4, 0, 4, 4)));
+        }
+        return wide;
+    }
+
+    // From (px, pz) to the segment (ax, az)-(bx, bz).
+    static float Off(float px, float pz, float ax, float az, float bx, float bz)
+    {
+        float ux = bx - ax, uz = bz - az;
+        float t = Math.Max(0, Math.Min(1, ((px - ax) * ux + (pz - az) * uz) / (ux * ux + uz * uz)));
+        float qx = ax + t * ux - px, qz = az + t * uz - pz;
+        return (float)Math.Sqrt(qx * qx + qz * qz);
     }
 
     [Fact]
@@ -176,6 +218,23 @@ public class PathLawTests
         // A kerb within a step.
         var kerb = Path(0, 0, 0, 0.3f, 0.3f, 0, 3, 0.3f, 0);
         Assert.True(kerb.Passable(0, 0, 0));
+    }
+
+    [Fact]
+    public void A_stroll_goes_only_where_a_whole_way_she_walks_leads()
+    {
+        // No way at all.
+        Assert.Equal(StrollWay.NoWay, PathLaw.JudgeStroll(new PathCursor(), 0, 0, 0, 3, 0));
+        // Straight there; and ending by a wall a little short of the spot, the last bit hers.
+        Assert.Equal(StrollWay.Go, PathLaw.JudgeStroll(Path(0, 0, 0, 3, 0, 0), 0, 0, 0, 3, 0));
+        Assert.Equal(StrollWay.Go, PathLaw.JudgeStroll(Path(0, 0, 0, 2.6f, 0, 0), 0, 0, 0, 3, 0));
+        // The mesh's walkable spot nearest it is two metres off (behind a counter): not that spot.
+        Assert.Equal(StrollWay.ShortOfIt, PathLaw.JudgeStroll(Path(0, 0, 0, 3, 0, 2), 0, 0, 0, 3, 0));
+        // Down a ledge to it.
+        Assert.Equal(StrollWay.Jump, PathLaw.JudgeStroll(Path(0, 0, 0, 0.5f, -1.5f, 0, 3, -1.5f, 0), 0, 0, 0, 3, 0));
+        // Round a chair: a little longer, she goes; round a wall, three times as far: not for a stroll.
+        Assert.Equal(StrollWay.Go, PathLaw.JudgeStroll(Path(0, 0, 0, 1.5f, 0, 1, 3, 0, 0), 0, 0, 0, 3, 0));
+        Assert.Equal(StrollWay.TooFarRound, PathLaw.JudgeStroll(Path(0, 0, 0, 0, 0, 4, 3, 0, 4, 3, 0, 0), 0, 0, 0, 3, 0));
     }
 
     [Fact]

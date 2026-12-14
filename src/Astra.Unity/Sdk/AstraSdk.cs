@@ -376,6 +376,11 @@ namespace Astra.Sdk
         public bool CapsuleCast(Vector3 p1, Vector3 p2, float radius, Vector3 direction, float distance, out RaycastHit hit) =>
             Astra.Unity.Compat.CapsuleCast(p1, p2, radius, direction, distance, GroundMask, Ignore, out hit);
 
+        /// <summary>The nearest body the physics moves (a rigidbody that is not kinematic) a capsule swept along a
+        /// direction meets (the same skips); walls and floors are not looked at.</summary>
+        internal bool CapsuleCastMoving(Vector3 p1, Vector3 p2, float radius, Vector3 direction, float distance, out RaycastHit hit) =>
+            Astra.Unity.Compat.CapsuleCastMoving(p1, p2, radius, direction, distance, GroundMask, Ignore, out hit);
+
         /// <summary>Walkable ground below a point (a surface facing up, within <paramref name="reach"/>).</summary>
         public bool GroundBelow(Vector3 point, float reach, out RaycastHit hit) =>
             Raycast(point, Vector3.down, reach, out hit) && hit.normal.y > 0.5f;
@@ -385,7 +390,7 @@ namespace Astra.Sdk
         /// walkable ground (facing up) under the foot's centre — unless there it is a hole deeper than
         /// <paramref name="stepUp"/> below the ground around it, or none: then the highest walkable face
         /// under a disc of <paramref name="radius"/>. Unlike <see cref="GroundBelow"/>'s one thin ray, a crack
-        /// narrower than the disc is no hole (PEAK's basalt columns, 2026-12-12); beside a kerb lower than a
+        /// narrower than the disc is no hole (PEAK's basalt columns); beside a kerb lower than a
         /// step she still stands on the ground under her. The hit's point and normal are the face's own.
         /// <paramref name="skipMovingBodies"/>: a body the physics moves (a rigidbody that is not kinematic:
         /// a crate, a ragdoll) is no ground — off by default (a ship's deck, a cart are such bodies).
@@ -423,8 +428,8 @@ namespace Astra.Sdk
             return false;
         }
 
-        // Degrees from straight BEHIND the player (180 = straight ahead). Behind came first until
-        // 2026-12-02: in PEAK (first person) she kept appearing in the player's back.
+        // Degrees from straight BEHIND the player (180 = straight ahead). Behind came first
+        // once: in PEAK (first person) she kept appearing in the player's back.
         static readonly float[] SpotAngles = { 140, -140, 110, -110, 80, -80, 180, 40, -40, 0 };
 
         /// <summary>

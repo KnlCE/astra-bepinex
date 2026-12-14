@@ -53,7 +53,7 @@ public class RecentByIdTests
 
     /// <summary>
     /// Why it is an age: the 64-camera history of 0.8.1, at the frame rate of a game left uncapped,
-    /// found none of them (Valheim at several hundred FPS on Windows, 2026-11-16: she was not drawn
+    /// found none of them (Valheim at several hundred FPS on Windows: she was not drawn
     /// while the game had the focus). At 60 FPS the same history found them all, which is how it
     /// passed every test before.
     /// </summary>

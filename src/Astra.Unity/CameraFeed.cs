@@ -22,7 +22,7 @@ namespace Astra.Unity
     /// <para>A plain camera's view matrix is ITSELF a reflection (OpenGL's convention, looking down
     /// −z: determinant −1), so a reflected view is the one with a POSITIVE determinant. Testing for a
     /// negative one took every camera for a mirror and drew her mirrored about the screen's centre
-    /// (seen in the testbed, 2026-10-07).</para>
+    /// (seen in the testbed).</para>
     /// </summary>
     struct CameraPose
     {

@@ -296,12 +296,19 @@ her first step reads as a teleport at a walking pace.
 
 ```csharp
 Gait gait = Gait.Standing(f.Her.Facing);   // when the walk starts
-// every frame, toward the next corner of the path (stopping only at its last):
-var step = gait.Walk(f.Her.Position, corner, 2.5f, f.DeltaTime, stopThere: isLast);
+// every frame, toward the next corner of the path: past a corner slowed into its turn, at the last a stop
+var step = isLast
+    ? gait.Walk(f.Her.Position, corner, 2.5f, f.DeltaTime)
+    : gait.Walk(f.Her.Position, corner, cornerAfter, 2.5f, f.DeltaTime);
 f.Her.Position += step;                    // or slide it along the game's colliders first
 if (gait.Speed > 0.05f)
     f.Her.Facing = Vector3.RotateTowards(f.Her.Facing, gait.Direction, 4.7f * f.DeltaTime, 0f);
 ```
+
+Give the corner after the one she heads for. At speed her gait turns in an arc v²/4 wide, so a
+right angle at full pace swings her about a metre off the path, into a door's jamb or over the edge
+of a stair. With the corner after, she slows into the turn as the stock follower does: about a walk
+at a right angle (`CornerPace(from, corner, next)` is that speed, for a brain that calls `Step`).
 
 `Step(want, dt)` takes the velocity she wants instead of a place; `ArriveSpeed(left)` is the speed
 to slow into a stop `left` on; `Stop()` stands her still at once (a teleport, a seat). Only the
@@ -383,7 +390,16 @@ mirrors.
   `(no shadow)` marks a lamp the game draws no shadow for, which lights her through any wall as it lights
   the game's own characters; `(0.6 of 5)` is the share of her five points (head, chest, hips, shoulders)
   a lamp with a shadow reaches. That reach is eased over 0.3 s, so a lamp does not flicker on her as she
-  steps under its edge.
+  steps under its edge. In HDRP the same setting adds `her against the picture:` once a second: the mean
+  luminance of her pixels, of the game's picture in a small box about her, and their ratio, read back
+  from the camera just before and after her pass (nothing is read with the setting off). The box mixes
+  near walls with far dark ones, so the line also names a small thing beside her at her depth that the
+  camera sees (`beside her 'name'`), its material's colour and its own brightness, and `her over it`: lit
+  as she is, she should be about as bright as something of her colour there. A reading of a piece of her
+  (she runs past the frame's edge, or fewer than 1500 of her pixels in a picture 1440 rows high) ends
+  `; partial: …`: it measures that piece's own colour (light hair alone on a dark wall reads 3 to 6), not
+  how she is lit, so leave it out. Compare her with the walls and items around her by these numbers, not
+  by eye.
 
 ### An item in her hand: `UseBones` and `HoldItem`
 
