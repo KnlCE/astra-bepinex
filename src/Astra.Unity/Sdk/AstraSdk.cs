@@ -100,6 +100,7 @@ namespace Astra.Sdk
         internal Func<Camera, bool> ExtraCamera;
         internal IBrain Brain;
         internal IPathHint PathHint;
+        internal IDoorHint DoorHint;
         internal Func<Light> Sun;
         internal float? LookFloor, LookCeiling;
         internal Func<Light, bool> LightsIgnored;
@@ -190,6 +191,19 @@ namespace Astra.Sdk
         public GameIntegration UsePathHint(IPathHint hint)
         {
             PathHint = hint;
+            return this;
+        }
+
+        /// <summary>
+        /// The closed doors of this game's level (<see cref="IDoorHint"/>): the follower then walks up to a closed
+        /// door on her way, stands, the game opens it, and she goes through once it is open; one she may not open is
+        /// a wall to her. A path map passes through a closed door as through an open one, so without this she walks
+        /// through closed doors. None by default. A brain that walks her along a path itself keeps a
+        /// <see cref="DoorWay"/>, which reads it as <see cref="FrameContext.Doors"/>.
+        /// </summary>
+        public GameIntegration UseDoors(IDoorHint doors)
+        {
+            DoorHint = doors;
             return this;
         }
 
@@ -361,6 +375,9 @@ namespace Astra.Sdk
         /// <summary>The way across the level the integration registered (<see cref="GameIntegration.UsePathHint"/>),
         /// null when none: for a brain that walks her itself.</summary>
         public IPathHint Paths { get; internal set; }
+        /// <summary>The level's doors the integration registered (<see cref="GameIntegration.UseDoors"/>), null when
+        /// none: read by <see cref="DoorWay"/>.</summary>
+        public IDoorHint Doors { get; internal set; }
         /// <summary>The layers she walks on and bumps into.</summary>
         public int GroundMask { get; internal set; }
         /// <summary>The effective settings (the player's, else the integration's defaults).</summary>

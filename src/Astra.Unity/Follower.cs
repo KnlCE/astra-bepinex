@@ -201,13 +201,15 @@ namespace Astra.Unity
                 StepAside(f, target - her.Position);
             }
             bool stuck = headway.HeldUp(Headway.TeleportAfter, out float heldFor, out float stepped, out float got) && mode == Mode.Follow && !detour.Active;
+            // Before a door that is a wall to her (DoorWay): held up there as against any wall, her puff after as long.
+            bool doorWall = mode == Mode.Follow && paths.DoorWallFor > Headway.TeleportAfter;
             bool noWay = mode == Mode.Follow && paths.NoWayFor > PathLaw.NoWayFor && headway.HeldUp(Headway.NoWayAfter);
             float round = mode == Mode.Follow && paths.Bent ? paths.Remaining(her.Position) : 0;
             if (flat > s.TeleportDistance || Mathf.Abs(toPlayer.y) > s.TeleportDistance
                 || (player.Grounded && Mathf.Abs(toPlayer.y) > 8f) || stuck || feet.AirTime > 3f
-                || noWay || round > PathLaw.LongerThan * s.TeleportDistance)
+                || noWay || doorWall || round > PathLaw.LongerThan * s.TeleportDistance)
             {
-                if (Verbose) Note?.Invoke($"teleport: you {flat:0.0} away{(round > 0 ? $" ({round:0.0} round)" : "")}, {(stuck ? $"held up (her steps got her {got:0.0} of {stepped:0.0} in {heldFor:0.0} s, against {StoppedBy}), " : "")}in the air {feet.AirTime:0.0} s{(noWay ? $", no way for {paths.NoWayFor:0.0} s" : "")}");
+                if (Verbose) Note?.Invoke($"teleport: you {flat:0.0} away{(round > 0 ? $" ({round:0.0} round)" : "")}, {(stuck ? $"held up (her steps got her {got:0.0} of {stepped:0.0} in {heldFor:0.0} s, against {StoppedBy}), " : "")}in the air {feet.AirTime:0.0} s{(noWay ? $", no way for {paths.NoWayFor:0.0} s" : "")}{(doorWall ? $", before a door that is a wall ({paths.DoorWallBecause}) for {paths.DoorWallFor:0.0} s" : "")}");
                 f.Cues.Trigger("teleport_out");
                 vanishLeft = Vanish;
                 doneLeft = 0; // an arrival still settling: its teleport_done would cut this puff short

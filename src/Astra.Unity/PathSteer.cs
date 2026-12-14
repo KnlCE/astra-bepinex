@@ -29,6 +29,8 @@ namespace Astra.Unity
         int roundAt = -1;
         bool roundBroken;
         readonly RoundNotes roundNotes = new RoundNotes();
+        // The game's closed doors on the leg ahead (its door hint: a path map passes through a closed door).
+        readonly DoorWay doors = new DoorWay();
 
         /// <param name="round">How she goes round a body that moves on her way (her capsule and her feet); null:
         /// she does not, and walks into it as the path leads.</param>
@@ -39,6 +41,13 @@ namespace Astra.Unity
 
         /// <summary>How long the hint has found no way to where she is going (0 while it has one).</summary>
         internal float NoWayFor { get; private set; }
+
+        /// <summary>How long she has stood before a door that is a wall to her (<see cref="DoorStep.Wall"/>): held
+        /// up there, seconds (0 otherwise).</summary>
+        internal float DoorWallFor { get; private set; }
+
+        /// <summary>Why the door she stands before is a wall (<see cref="DoorWay.WallBecause"/>), null when none.</summary>
+        internal string DoorWallBecause => DoorWallFor > 0 ? doors.WallBecause : null;
 
         /// <summary>She walks a way round something (not a straight line).</summary>
         internal bool Bent => have && !cursor.Straight;
@@ -58,6 +67,8 @@ namespace Astra.Unity
             roundIn = 0;
             roundAt = -1;
             roundNotes.Reset();
+            doors.Reset();
+            DoorWallFor = 0;
         }
 
         /// <summary>
@@ -69,7 +80,8 @@ namespace Astra.Unity
             if (f.Paths == null)
             {
                 if (have || NoWayFor > 0) Reset();
-                return want;
+                // Straight at the goal: a closed door on that line is on her way too.
+                return Doors(f, her, goal, want, speed, dt, note, out var straight) ? straight : want;
             }
             sinceAsked += dt;
             if (PathLaw.Ask(sinceAsked, Flat(goal - askedFor), corners: !(have && cursor.Done)))
@@ -77,7 +89,8 @@ namespace Astra.Unity
             if (!have)
             {
                 NoWayFor += dt;
-                return want;
+                // No way, so straight at the goal: a locked door on that line is a wall, never walked through.
+                return Doors(f, her, goal, want, speed, dt, note, out var straight) ? straight : want;
             }
             NoWayFor = 0;
             cursor.Advance(her.x, her.z);
@@ -102,8 +115,60 @@ namespace Astra.Unity
                 }
                 roundAt = cursor.PathIndex;
             }
+            // A closed door of the game on the leg to the corner she heads for: up to the spot before it, a stand,
+            // the game opens it, and on through it; one she may not open, or that does not open, is a wall she
+            // stands before (held up there: her puff, in the follower). Never through it.
+            if (cursor.Next(out float cx, out float cy, out float cz)
+                && Doors(f, her, new Vector3(cx, cy, cz), want, speed, dt, note, out var atDoor))
+                return atDoor;
             PathLaw.Steer(cursor, her.x, her.z, speed, want.x, want.z, out var x, out var z);
             return new Vector3(x, want.y, z);
+        }
+
+        /// <summary>The game's closed doors on the leg from <paramref name="her"/> to <paramref name="corner"/>
+        /// (<see cref="DoorWay"/>): true when one has her this frame, <paramref name="steered"/> then her way (to the
+        /// spot before it, or none while she stands there). Nothing at all without a door hint.</summary>
+        bool Doors(FrameContext f, Vector3 her, Vector3 corner, Vector3 want, float speed, float dt, Action<string> note, out Vector3 steered)
+        {
+            steered = want;
+            if (f.Doors == null)
+            {
+                DoorWallFor = 0;
+                return false;
+            }
+            doors.Note = note;
+            var step = doors.Step(f, her, speed, corner, out var spot);
+            DoorWallFor = step == DoorStep.Wall ? DoorWallFor + dt : 0;
+            if (step == DoorStep.Walk) return false;
+            steered = step == DoorStep.Stand ? new Vector3(0, want.y, 0) : ToSpot(her, spot, want, speed);
+            return true;
+        }
+
+        /// <summary><paramref name="want"/>'s pace (no faster) toward <paramref name="spot"/>, slowing into a stop
+        /// there as her gait does at a path's end; none within <see cref="Gait.ArrivedWithin"/> of it.</summary>
+        static Vector3 ToSpot(Vector3 her, Vector3 spot, Vector3 want, float speed)
+        {
+            var d = new Vector3(spot.x - her.x, 0, spot.z - her.z);
+            float len = d.magnitude;
+            float pace = new Vector3(want.x, 0, want.z).magnitude;
+            if (len <= Gait.ArrivedWithin || pace < 1e-3f) return new Vector3(0, want.y, 0);
+            pace = Mathf.Min(pace, GaitLaw.ArriveSpeed(speed, len) + 0.2f);
+            return new Vector3(d.x / len * pace, want.y, d.z / len * pace);
+        }
+
+        /// <summary>A closed door on any leg of <paramref name="legs"/> (looked at only: nothing is opened). A hint
+        /// that throws finds none here; the walk's own <see cref="DoorWay"/> says so and leaves doors out.</summary>
+        static bool ClosedDoorOn(IDoorHint hint, List<Vector3> legs)
+        {
+            try
+            {
+                for (int i = 1; i < legs.Count; i++)
+                    if (hint.TryDoor(legs[i - 1], legs[i], out var door) && !hint.IsOpen(in door)) return true;
+            }
+            catch (Exception)
+            {
+            }
+            return false;
         }
 
         /// <summary>
@@ -139,7 +204,8 @@ namespace Astra.Unity
         /// <summary>
         /// A stroll's spot judged by the way to it (<see cref="PathLaw.JudgeStroll"/>), its corners from her
         /// into <paramref name="legs"/> (with no hint: her and the spot, the straight line). Without a hint
-        /// every spot is <see cref="StrollWay.Go"/>, as before. Changes nothing of the way she walks now.
+        /// every spot is <see cref="StrollWay.Go"/>, as before, unless a closed door is on the straight line.
+        /// Changes nothing of the way she walks now.
         /// </summary>
         internal StrollWay Stroll(FrameContext f, Vector3 her, Vector3 spot, System.Collections.Generic.List<Vector3> legs)
         {
@@ -148,7 +214,8 @@ namespace Astra.Unity
             {
                 legs.Add(her);
                 legs.Add(spot);
-                return StrollWay.Go;
+                // A stroll does not open doors, with no path hint either: she walks the straight line.
+                return f.Doors != null && ClosedDoorOn(f.Doors, legs) ? StrollWay.ClosedDoor : StrollWay.Go;
             }
             strollCursor.Clear();
             if (TryHint(f.Paths, her, spot, legs))
@@ -156,6 +223,8 @@ namespace Astra.Unity
             var way = PathLaw.JudgeStroll(strollCursor, her.x, her.y, her.z, spot.x, spot.z);
             // The last leg, from where the way ends to the spot, is hers too.
             if (way == StrollWay.Go && Flat(spot - legs[legs.Count - 1]) > 0.05f) legs.Add(spot);
+            // A stroll does not open doors: a spot beyond a closed one is not one to stroll to.
+            if (way == StrollWay.Go && f.Doors != null && ClosedDoorOn(f.Doors, legs)) way = StrollWay.ClosedDoor;
             return way;
         }
 
