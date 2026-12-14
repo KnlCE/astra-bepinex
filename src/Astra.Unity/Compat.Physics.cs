@@ -58,6 +58,24 @@ namespace Astra.Unity
             return false;
         }
 
+        /// <summary>For a log: the nearest shadow caster along the ray (as <see cref="Shadowed"/> finds them),
+        /// its name and distance; null when nothing casts one there.</summary>
+        public static string ShadowedBy(Vector3 origin, Vector3 dir, float distance, HashSet<int> ignore)
+        {
+            int n = Physics.RaycastNonAlloc(origin, dir, PhysicsQuery.Hits, distance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            Collider best = null;
+            float at = float.MaxValue;
+            for (int i = 0; i < n; i++)
+            {
+                var h = PhysicsQuery.Hits[i];
+                var c = h.collider;
+                if (c == null || h.distance <= 0 || h.distance >= at || ignore.Contains(c.GetInstanceID()) || !CastsShadow(c)) continue;
+                best = c;
+                at = h.distance;
+            }
+            return best == null ? null : $"'{best.name}' at {at:0} m";
+        }
+
         /// <summary>Forgets every shadow-caster verdict, positive and negative: a new session may
         /// find different casters where the same collider ids sat before.</summary>
         public static void ClearShadowCache()
@@ -102,7 +120,28 @@ namespace Astra.Unity
         static readonly Dictionary<int, Component> dimmerComponent = new Dictionary<int, Component>();
         static readonly Dictionary<int, PropertyInfo> dimmerProperty = new Dictionary<int, PropertyInfo>();
         static readonly Dictionary<int, PropertyInfo> volumetricProperty = new Dictionary<int, PropertyInfo>();
+        static readonly Dictionary<int, PropertyInfo> rangeProperty = new Dictionary<int, PropertyInfo>();
 #endif
+
+        /// <summary>HDRP's <c>HDAdditionalLightData.applyRangeAttenuation</c>: true (the usual) when the light
+        /// fades smoothly to zero at its range, false when it keeps the plain inverse square up to the range
+        /// and stops there. True where there is none, and always under IL2CPP, as <see cref="LightDimmer"/>.</summary>
+        public static bool SmoothRange(Light l)
+        {
+#if IL2CPP
+            return true;
+#else
+            var comp = HdLight(l);
+            if (comp == null) return true;
+            int id = l.GetInstanceID();
+            if (!rangeProperty.TryGetValue(id, out var prop))
+            {
+                prop = comp.GetType().GetProperty("applyRangeAttenuation");
+                rangeProperty[id] = prop;
+            }
+            return prop == null || prop.PropertyType != typeof(bool) || (bool)prop.GetValue(comp, null);
+#endif
+        }
 
         /// <summary>HDRP's per-light multiplier of what the light gives the volumetric fog
         /// (<c>HDAdditionalLightData.volumetricDimmer</c>) — the fog's, where <see cref="LightDimmer"/> is
@@ -133,7 +172,21 @@ namespace Astra.Unity
         /// <summary>A float property of the light's <c>HDAdditionalLightData</c>; 1 where there is none.</summary>
         static float HdLightFloat(Light l, string name, Dictionary<int, PropertyInfo> properties)
         {
-            if (l == null) return 1f;
+            var comp = HdLight(l);
+            if (comp == null) return 1f;
+            int id = l.GetInstanceID();
+            if (!properties.TryGetValue(id, out var prop))
+            {
+                prop = comp.GetType().GetProperty(name);
+                properties[id] = prop;
+            }
+            return prop != null && prop.PropertyType == typeof(float) ? (float)prop.GetValue(comp, null) : 1f;
+        }
+
+        /// <summary>The light's <c>HDAdditionalLightData</c>, found once per light; null where there is none.</summary>
+        static Component HdLight(Light l)
+        {
+            if (l == null) return null;
             int id = l.GetInstanceID();
             if (!dimmerComponent.TryGetValue(id, out var comp))
             {
@@ -143,16 +196,10 @@ namespace Astra.Unity
                     comp = c;
                     break;
                 }
-                if (dimmerComponent.Count > 4096) { dimmerComponent.Clear(); dimmerProperty.Clear(); volumetricProperty.Clear(); }
+                if (dimmerComponent.Count > 4096) { dimmerComponent.Clear(); dimmerProperty.Clear(); volumetricProperty.Clear(); rangeProperty.Clear(); }
                 dimmerComponent[id] = comp; // null cached too: no HDAdditionalLightData on this light
             }
-            if (comp == null) return 1f;
-            if (!properties.TryGetValue(id, out var prop))
-            {
-                prop = comp.GetType().GetProperty(name);
-                properties[id] = prop;
-            }
-            return prop != null && prop.PropertyType == typeof(float) ? (float)prop.GetValue(comp, null) : 1f;
+            return comp;
         }
 #endif
 

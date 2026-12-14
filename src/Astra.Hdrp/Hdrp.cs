@@ -77,8 +77,62 @@ namespace Astra.Unity
             {
                 var c = Compositor;
                 if (c == null || !c.PrepareForPass(ctx.hdCamera.camera, intoTexture: true, block)) return;
+                var match = c.Match;
+                var box = default(RectInt);
+                bool read = match.Due && Box(ctx, match.Area.Value, match.RowsFromTop, LightMatch.MaxSide, out box);
+                var refBox = default(RectInt);
+                bool withRef = read && match.Reference is LightMatch.Thing thing && Box(ctx, thing.Area, match.RowsFromTop, LightMatch.ReferenceSide, out refBox, least: 2);
+                if (read) Read(ctx, box, match, isBefore: true);
+                // The thing beside her, as the world shows it before she is drawn.
+                if (withRef) ReadReference(ctx, refBox, match);
                 CoreUtils.SetRenderTarget(ctx.cmd, ctx.cameraColorBuffer, ctx.cameraDepthBuffer, ClearFlag.None);
                 ctx.cmd.DrawProcedural(Matrix4x4.identity, c.Material, Compositor.DepthBufferPass, MeshTopology.Triangles, 3, 1, block);
+                if (read)
+                {
+                    Read(ctx, box, match, isBefore: false);
+                    match.Sent(box.width, box.height, injectionPoint.ToString(), withRef, ctx.hdCamera.actualHeight);
+                }
+            }
+
+            /// <summary>The box about her (viewport) in the camera's colour texture, pixels, at most
+            /// <paramref name="maxSide"/> a side about its middle, at least <paramref name="least"/>.</summary>
+            static bool Box(CustomPassContext ctx, Rect area, bool rowsFromTop, int maxSide, out RectInt box, int least = 4)
+            {
+                int w = ctx.hdCamera.actualWidth, h = ctx.hdCamera.actualHeight;
+                float x0 = area.xMin * w, x1 = area.xMax * w;
+                float y0 = rowsFromTop ? (1f - area.yMax) * h : area.yMin * h;
+                float y1 = rowsFromTop ? (1f - area.yMin) * h : area.yMax * h;
+                int bw = Mathf.Min(maxSide, Mathf.Max(1, Mathf.RoundToInt(x1 - x0)));
+                int bh = Mathf.Min(maxSide, Mathf.Max(1, Mathf.RoundToInt(y1 - y0)));
+                int bx = Mathf.Clamp(Mathf.RoundToInt((x0 + x1 - bw) * 0.5f), 0, Mathf.Max(0, w - bw));
+                int by = Mathf.Clamp(Mathf.RoundToInt((y0 + y1 - bh) * 0.5f), 0, Mathf.Max(0, h - bh));
+                box = new RectInt(bx, by, bw, bh);
+                return bw >= least && bh >= least;
+            }
+
+            /// <summary>The read of the thing beside her, sent with the pair.</summary>
+            static void ReadReference(CustomPassContext ctx, RectInt box, LightMatch match)
+            {
+                var rt = ctx.cameraColorBuffer.rt;
+                if (rt == null) return;
+                int pair = match.Next;
+                ctx.cmd.RequestAsyncReadback(rt, 0, box.x, box.width, box.y, box.height, 0, 1, TextureFormat.RGBAFloat,
+                    r => match.TookReference(r, pair));
+            }
+
+            /// <summary>One read of the box, queued in the pass's command buffer (it reads the colour as
+            /// it is at this point of the frame); its answer comes back a few frames later.</summary>
+            static void Read(CustomPassContext ctx, RectInt box, LightMatch match, bool isBefore)
+            {
+                var rt = ctx.cameraColorBuffer.rt;
+                if (rt == null)
+                {
+                    match.Stop();
+                    return;
+                }
+                int pair = match.Next;
+                ctx.cmd.RequestAsyncReadback(rt, 0, box.x, box.width, box.y, box.height, 0, 1, TextureFormat.RGBAFloat,
+                    r => match.Took(r, pair, isBefore));
             }
         }
     }
@@ -205,6 +259,17 @@ namespace Astra.Unity
         /// the shared VolumeManager.instance.stack, which held stale values. Called by reflection, once
         /// a light message.
         /// </summary>
+        /// <summary>How far from <paramref name="cam"/> HDRP draws a directional light's shadows (its
+        /// Shadows override, <c>HDShadowSettings.maxShadowDistance</c>, from the camera's own volume stack);
+        /// past it the sun lights everything. 0 when there is no reading. Called by reflection, once a
+        /// light message.</summary>
+        static float ShadowDistance(Camera cam)
+        {
+            if (cam == null) return 0f;
+            var shadows = HDCamera.GetOrCreate(cam).volumeStack?.GetComponent<HDShadowSettings>();
+            return shadows != null ? shadows.maxShadowDistance.value : 0f;
+        }
+
         static (bool enabled, float density, Color color, int kind, float anisotropy, float probe) ReadFogAlong(Camera cam, Vector3 to)
         {
             var none = (false, 0f, Color.black, 0, 0f, 1f);
