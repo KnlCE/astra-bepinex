@@ -294,6 +294,31 @@ namespace Astra.Unity
             return pick != Astra.Bridge.FootingLaw.Nothing;
         }
 
+        static bool bodiesUnread;
+
+        /// <summary>The rigidbody a collider moves with when the physics moves it (not kinematic: a cart, a crate,
+        /// a ragdoll); null for one that does not. Read for her every frame she follows, in every game: when this
+        /// game's interop cannot read a collider's rigidbody (a getter it stripped), every collider is taken as
+        /// still from then on, said once, and she follows as before.</summary>
+        public static Rigidbody MovingBody(Collider c)
+        {
+            if (c == null || bodiesUnread) return null;
+            try
+            {
+                var body = c.attachedRigidbody;
+                return body != null && !body.isKinematic ? body : null;
+            }
+            catch (System.Exception e)
+            {
+                bodiesUnread = true;
+                Astra.Sdk.AstraSdk.Warn?.Invoke($"this game's colliders do not say their rigidbody ({e.GetType().Name}: {e.Message}); bodies that move are taken as still");
+                return null;
+            }
+        }
+
+        /// <summary>The physics moves this collider's body (<see cref="MovingBody"/>).</summary>
+        public static bool Moves(Collider c) => MovingBody(c) != null;
+
         // Started inside it (distance 0, no point): a wall she stands against, not ground below.
         static bool Counts(RaycastHit h, HashSet<int> ignore, bool skipMovingBodies)
         {
@@ -347,7 +372,7 @@ namespace Astra.Unity
                 // A cast that starts inside a collider reports it at distance 0 with no point: that is
                 // her standing in the geometry, not something ahead of her.
                 if (h.distance <= 0f && h.point == Vector3.zero) continue;
-                if (movingOnly && (h.rigidbody == null || h.rigidbody.isKinematic)) continue;
+                if (movingOnly && !Moves(c)) continue;
                 if (found && h.distance >= nearest.distance) continue;
                 nearest = h;
                 found = true;

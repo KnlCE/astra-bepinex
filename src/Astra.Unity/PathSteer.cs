@@ -27,6 +27,7 @@ namespace Astra.Unity
         readonly List<Vector3> roundCorners = new List<Vector3>();
         float roundIn;
         int roundAt = -1;
+        bool roundBroken;
         readonly RoundNotes roundNotes = new RoundNotes();
 
         /// <param name="round">How she goes round a body that moves on her way (her capsule and her feet); null:
@@ -81,12 +82,25 @@ namespace Astra.Unity
             NoWayFor = 0;
             cursor.Advance(her.x, her.z);
             // A body that moves on the leg ahead (a cart pushed across her way): looked at a few times a second,
-            // and at once on a fresh way or a new leg.
-            if (round != null && ((roundIn -= dt) <= 0 || cursor.Index != roundAt))
+            // and at once on a fresh way or a new leg of the path. Not at once when she passes a corner round the
+            // body: looked at from just short of it, the way round began at that corner again, it was put back
+            // in and passed the next frame, a look every frame and her walking right up to it.
+            if (round != null && !roundBroken && ((roundIn -= dt) <= 0 || cursor.PathIndex != roundAt))
             {
                 roundIn = RoundLaw.CheckEvery;
-                RoundAhead(f, her, note);
-                roundAt = cursor.Index;
+                try
+                {
+                    RoundAhead(f, her, note);
+                }
+                catch (Exception e)
+                {
+                    // One game's interop that cannot answer a look must not cost her following: no way round
+                    // bodies for the rest of the session, said once.
+                    roundBroken = true;
+                    cursor.Unround();
+                    AstraSdk.Warn?.Invoke($"her way round bodies that move failed ({e.GetType().Name}: {e.Message}); she walks her path as it is");
+                }
+                roundAt = cursor.PathIndex;
             }
             PathLaw.Steer(cursor, her.x, her.z, speed, want.x, want.z, out var x, out var z);
             return new Vector3(x, want.y, z);

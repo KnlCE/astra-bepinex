@@ -595,11 +595,7 @@ namespace Astra.Unity
 
         /// <summary>A body the physics moves (a rigidbody that is not kinematic: a cart, a crate, a ragdoll) —
         /// the same test as the footing's skipMovingBodies, no game's names.</summary>
-        static bool Moves(Collider c)
-        {
-            var body = c != null ? c.attachedRigidbody : null;
-            return body != null && !body.isKinematic;
-        }
+        static bool Moves(Collider c) => Compat.Moves(c);
 
         /// <summary>A step aside from the body that holds her up (<see cref="Detour"/>): along its face toward
         /// you first, else the other way; a way her capsule fits and ground she walks on. None free, or the
