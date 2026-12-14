@@ -38,6 +38,7 @@ Write an integration when the game needs knowledge only code can have:
 | She is too small or too big for this world. | `Defaults.Scale` or `Defaults.MatchPlayerHeight` |
 | Where she stands needs the game's rules: you climb, swim, drive. | `UseBrain` |
 | She walks into walls and door frames on her way to you (rooms, corridors). | `UsePathHint` |
+| She walks through the game's closed doors (the path map passes through them). | `UseDoors` |
 | The game has states her animations could react to (crouching, underwater, afraid). | `OnFrame` with `f.Params`, and `DeclareParam` |
 | The game animates its player doing something she could do too (climbing, dancing). | `CaptureWhile` ([§12](#12-your-own-animations-and-the-games)) |
 | A game event deserves a gesture. | `Cues` |
@@ -351,6 +352,47 @@ most. With no way, a hint that throws, or a jump on the way, she walks straight 
 to you while she is held up, or a way round longer than twice the teleport distance, she goes to you in
 her puff. A brain that walks her itself reads the hint as `f.Paths`, and `NavPath` (Mono games) has the
 NavMesh queries behind it: `Find`, `Floor`, `Straight`, `Explain`.
+
+### Closed doors: `UseDoors`
+
+A path map passes through a closed door's frame as through an open one, so on the way it gives she walks
+through the game's closed doors. Tell her where they are, and she walks up to a closed door on her way,
+stands a moment, the game opens it, and she goes through once it is open. One she may not open is a
+wall to her: she stands before it, and is put near you in her puff after as long as against any wall.
+
+```csharp
+astra.UseDoors(new MyDoors());   // your IDoorHint: only what the game knows about its doors
+```
+
+`IDoorHint` has four calls, each about one `DoorOnWay` (its `Key` is yours: the foundation only hands it
+back; `At` is where she stands to open it, on her side; `Through` its far side; `Name` for the log):
+
+- `TryDoor(from, to, out door)`: the nearest closed door on the leg from her feet to her next corner, or
+  false. Asked four times a second at most while she walks. Return a locked door too.
+- `CanOpen(door, out standFor)`: whether she may open it now (not locked, and she acts in this game: in
+  a game played with others, whatever rule your integration keeps for what changes the world), and how
+  many seconds she stands at it first (as long as one of the game's creatures takes, about a second).
+- `Open(door)`: open it the game's own way, the one every player sees (the call its creatures make, not
+  a change of the door's state behind the game's back). Called once a door.
+- `IsOpen(door)`: whether it is open, whoever opened it (you, a creature). Asked every frame while she
+  walks to it, stands at it or waits: open, she goes on at once.
+
+The walk is the foundation's and the same in every game: at the door within 0.6 m and still, she stands
+`standFor` (3 s at most), the game opens it, and it is open within 2 s or it is a wall; a wall is asked
+again after 10 s. A stroll never opens a door: a spot beyond a closed one is not one she strolls to. With
+`Diagnostics` `Follow` on, the log says `door: '…' closed on her way, … m ahead; she opens it`, `door:
+'…' open, on`, and `door: '…' would not open …; a wall`. A hint that throws leaves doors out from then on,
+logged once.
+
+A brain that walks her along a path itself keeps a `DoorWay` for each walk and asks it every frame for
+the leg to the corner she heads for:
+
+```csharp
+var step = doors.Step(f, her.Position, speed, corner, out var aim);
+// Walk: walk to corner as ever. ToDoor and Wall: walk to aim and stop there. Stand: stand.
+```
+
+With no doors registered (`f.Doors` null) it is always `Walk` and costs nothing.
 
 ### Animation by name: `Cues`
 

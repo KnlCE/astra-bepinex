@@ -203,6 +203,8 @@ namespace Astra.Bridge
         Jump,
         /// <summary>A long way round for a stroll.</summary>
         TooFarRound,
+        /// <summary>A closed door on the way: a stroll does not open doors.</summary>
+        ClosedDoor,
     }
 
     internal static class PathLaw

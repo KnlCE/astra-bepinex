@@ -364,6 +364,7 @@ namespace Astra.Unity
             };
             frame.Default = follow;
             frame.Paths = integration?.PathHint;
+            frame.Doors = integration?.DoorHint;
             follow.Verbose = settings.FollowLog.Value;
             frame.Ignore = ignore;
             frame.Params.Clear();
