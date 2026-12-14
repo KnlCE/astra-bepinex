@@ -139,6 +139,7 @@ namespace Astra.Sdk
                 if (!Look(hint, her, corner)) return DoorStep.Walk;
             }
             if (!law.Holds) return DoorStep.Walk;
+            law.Opens = OpensDoors;
             var was = law.Phase;
             DoorPhase phase;
             try

@@ -58,6 +58,10 @@ namespace Astra.Bridge
 
         float standFor, stood, waited, wallLeft;
 
+        /// <summary>Whether she opens doors on this walk (a stroll does not). False: a door she comes to is a wall,
+        /// and one she stands at is never opened (<see cref="Tick"/>'s openNow stays false) but turns a wall.</summary>
+        internal bool Opens { get; set; } = true;
+
         /// <summary>Where she is with the door held.</summary>
         internal DoorPhase Phase { get; private set; }
 
@@ -132,6 +136,8 @@ namespace Astra.Bridge
                     arrived = toSpot <= OpenWithin && speed < SlowerThan;
                     return Phase;
                 case DoorPhase.Stand:
+                    // Her walk stopped opening doors while she stood here: it is a wall, never opened.
+                    if (!Opens) return Wall();
                     stood += dt;
                     if (stood < standFor) return Phase;
                     openNow = true;
@@ -156,7 +162,7 @@ namespace Astra.Bridge
         internal DoorPhase Asked(bool mayOpen, float standSeconds)
         {
             if (Phase != DoorPhase.ToDoor) return Phase;
-            if (!mayOpen) return Wall();
+            if (!mayOpen || !Opens) return Wall();
             standFor = float.IsNaN(standSeconds) ? 0 : Math.Max(0, Math.Min(StandMax, standSeconds));
             stood = 0;
             return Phase = DoorPhase.Stand;
