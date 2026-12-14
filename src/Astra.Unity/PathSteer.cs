@@ -22,6 +22,19 @@ namespace Astra.Unity
         Vector3 askedFor, edgeFailedFor;
         float sinceAsked = float.MaxValue, idleAskIn;
         bool have, threw, edgeFailed;
+        // Her way round a body the physics moves on the leg ahead (a cart: the path map leaves it out).
+        readonly BodyRound round;
+        readonly List<Vector3> roundCorners = new List<Vector3>();
+        float roundIn;
+        int roundAt = -1;
+        readonly RoundNotes roundNotes = new RoundNotes();
+
+        /// <param name="round">How she goes round a body that moves on her way (her capsule and her feet); null:
+        /// she does not, and walks into it as the path leads.</param>
+        internal PathSteer(BodyRound round = null)
+        {
+            this.round = round;
+        }
 
         /// <summary>How long the hint has found no way to where she is going (0 while it has one).</summary>
         internal float NoWayFor { get; private set; }
@@ -40,6 +53,10 @@ namespace Astra.Unity
             idleAskIn = 0;
             edgeFailed = false;
             NoWayFor = 0;
+            round?.Reset();
+            roundIn = 0;
+            roundAt = -1;
+            roundNotes.Reset();
         }
 
         /// <summary>
@@ -63,6 +80,14 @@ namespace Astra.Unity
             }
             NoWayFor = 0;
             cursor.Advance(her.x, her.z);
+            // A body that moves on the leg ahead (a cart pushed across her way): looked at a few times a second,
+            // and at once on a fresh way or a new leg.
+            if (round != null && ((roundIn -= dt) <= 0 || cursor.Index != roundAt))
+            {
+                roundIn = RoundLaw.CheckEvery;
+                RoundAhead(f, her, note);
+                roundAt = cursor.Index;
+            }
             PathLaw.Steer(cursor, her.x, her.z, speed, want.x, want.z, out var x, out var z);
             return new Vector3(x, want.y, z);
         }
@@ -95,11 +120,61 @@ namespace Astra.Unity
             return true;
         }
 
+        readonly PathCursor strollCursor = new PathCursor();
+
+        /// <summary>
+        /// A stroll's spot judged by the way to it (<see cref="PathLaw.JudgeStroll"/>), its corners from her
+        /// into <paramref name="legs"/> (with no hint: her and the spot, the straight line). Without a hint
+        /// every spot is <see cref="StrollWay.Go"/>, as before. Changes nothing of the way she walks now.
+        /// </summary>
+        internal StrollWay Stroll(FrameContext f, Vector3 her, Vector3 spot, System.Collections.Generic.List<Vector3> legs)
+        {
+            legs.Clear();
+            if (f.Paths == null)
+            {
+                legs.Add(her);
+                legs.Add(spot);
+                return StrollWay.Go;
+            }
+            strollCursor.Clear();
+            if (TryHint(f.Paths, her, spot, legs))
+                foreach (var c in legs) strollCursor.Add(c.x, c.y, c.z);
+            var way = PathLaw.JudgeStroll(strollCursor, her.x, her.y, her.z, spot.x, spot.z);
+            // The last leg, from where the way ends to the spot, is hers too.
+            if (way == StrollWay.Go && Flat(spot - legs[legs.Count - 1]) > 0.05f) legs.Add(spot);
+            return way;
+        }
+
+        /// <summary>The leg to the corner she heads for (the path's own: corners put in round a body before are
+        /// taken out first) gone round any body that moves on it (<see cref="BodyRound"/>); with no free way
+        /// round she walks it as it is (the follower then steps aside, and puffs).</summary>
+        void RoundAhead(FrameContext f, Vector3 her, Action<string> note)
+        {
+            cursor.Unround();
+            bool asked = cursor.Next(out float x, out float y, out float z);
+            bool found = asked && round.Way(f, her, new Vector3(x, y, z), roundCorners);
+            if (found)
+                foreach (var c in roundCorners) cursor.Ahead(c.x, c.y, c.z);
+            switch (roundNotes.Next(found, asked && round.NoWay, asked && round.Body != null))
+            {
+                case RoundNotes.Say.Round:
+                    note?.Invoke($"round: '{round.Body?.name}' that moves is on her way; {roundCorners.Count} corners round it by her {(round.Side > 0 ? "left" : "right")}");
+                    break;
+                case RoundNotes.Say.NoWay:
+                    note?.Invoke($"round: '{round.Body?.name}' that moves is on her way and no way round it is free; straight on");
+                    break;
+                case RoundNotes.Say.Clear:
+                    note?.Invoke("round: her way is clear again");
+                    break;
+            }
+        }
+
         void Refresh(FrameContext f, Vector3 her, Vector3 goal, Action<string> note)
         {
             bool had = Bent, hadAny = have;
             sinceAsked = 0;
             askedFor = goal;
+            roundIn = 0; // the corners round a body went with the old way
             have = Ask(f, her, goal, note, out bool edge);
             if (note != null && (Bent != had || have != hadAny))
                 note(!have ? "path: none; straight at it"

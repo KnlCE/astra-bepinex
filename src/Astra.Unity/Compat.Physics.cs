@@ -305,7 +305,37 @@ namespace Astra.Unity
             return body == null || body.isKinematic;
         }
 
-        static bool Nearest(int n, HashSet<int> ignore, out RaycastHit nearest)
+        /// <summary>The nearest body the physics moves (a rigidbody that is not kinematic: a cart, a crate, a
+        /// ragdoll) a capsule swept along <paramref name="dir"/> meets, skipping <paramref name="ignore"/>; the
+        /// rest of what it meets is not looked at. A game's path map (a baked mesh) leaves such bodies out:
+        /// they move.</summary>
+        public static bool CapsuleCastMoving(Vector3 p1, Vector3 p2, float radius, Vector3 dir, float distance, int mask, HashSet<int> ignore, out RaycastHit nearest)
+        {
+            int n = Physics.CapsuleCastNonAlloc(p1, p2, radius, dir, PhysicsQuery.Hits, distance, mask, QueryTriggerInteraction.Ignore);
+            return Nearest(n, ignore, out nearest, movingOnly: true);
+        }
+
+        /// <summary>A rigidbody's own colliders (on it and on its children, not on a child body of its own),
+        /// triggers left out, into <paramref name="into"/> (cleared first).</summary>
+        public static void BodyColliders(Rigidbody body, List<Collider> into)
+        {
+            into.Clear();
+            if (body == null) return;
+            int id = body.GetInstanceID();
+#if IL2CPP
+            if (!Exists<Collider>()) return;
+            foreach (var o in body.GetComponentsInChildren(Il2CppType.Of<Collider>(), false))
+            {
+                var c = o.TryCast<Collider>();
+                if (c != null && !c.isTrigger && c.attachedRigidbody != null && c.attachedRigidbody.GetInstanceID() == id) into.Add(c);
+            }
+#else
+            foreach (var c in body.GetComponentsInChildren<Collider>(false))
+                if (!c.isTrigger && c.attachedRigidbody != null && c.attachedRigidbody.GetInstanceID() == id) into.Add(c);
+#endif
+        }
+
+        static bool Nearest(int n, HashSet<int> ignore, out RaycastHit nearest, bool movingOnly = false)
         {
             nearest = default;
             bool found = false;
@@ -317,6 +347,7 @@ namespace Astra.Unity
                 // A cast that starts inside a collider reports it at distance 0 with no point: that is
                 // her standing in the geometry, not something ahead of her.
                 if (h.distance <= 0f && h.point == Vector3.zero) continue;
+                if (movingOnly && (h.rigidbody == null || h.rigidbody.isKinematic)) continue;
                 if (found && h.distance >= nearest.distance) continue;
                 nearest = h;
                 found = true;
