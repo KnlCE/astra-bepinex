@@ -89,6 +89,11 @@ namespace Astra.Sdk
         /// <summary>Where it says what she meets (a door on her way, open, a wall); null: nowhere.</summary>
         public Action<string> Note;
 
+        /// <summary>Whether she opens the doors on this walk; true by default. False on a stroll, which never opens
+        /// a door: a closed door on its way is a wall she stops before (<see cref="DoorStep.Wall"/>), and
+        /// <see cref="IDoorHint.CanOpen"/> and <see cref="IDoorHint.Open"/> are not called.</summary>
+        public bool OpensDoors { get; set; } = true;
+
         readonly DoorLaw law = new DoorLaw();
         DoorOnWay door;
         float lookIn;
@@ -141,11 +146,13 @@ namespace Astra.Sdk
                 phase = law.Tick(f.DeltaTime, Flat(door.At - her), speed, hint.IsOpen(in door), out bool arrived, out bool openNow);
                 if (arrived)
                 {
-                    bool may = hint.CanOpen(in door, out float stand);
+                    bool may = false;
+                    float stand = 0;
+                    if (OpensDoors) may = hint.CanOpen(in door, out stand);
                     phase = law.Asked(may, stand);
                     if (!may)
                     {
-                        wallBecause = "not hers to open now";
+                        wallBecause = OpensDoors ? "not hers to open now" : "a stroll does not open doors";
                         Note?.Invoke($"door: '{door.Name}' would not open ({wallBecause}); a wall");
                     }
                 }
@@ -153,7 +160,7 @@ namespace Astra.Sdk
             }
             catch (Exception e)
             {
-                Threw(e);
+                LeaveOut(e);
                 return DoorStep.Walk;
             }
             if (phase != was)
@@ -192,6 +199,12 @@ namespace Astra.Sdk
                     law.Looked(false, false, false, Flat(door.At - her), ByLeg(door.At, her, corner));
                     return true;
                 }
+                // A spot that is not a number would hold her walking to it for good, at a speed that is none.
+                if (!Placed(found))
+                {
+                    LeaveOut(NotPlaced(found));
+                    return false;
+                }
                 bool same = law.Holds && Flat(found.At - door.At) <= DoorLaw.SameWithin;
                 bool open = hint.IsOpen(in found);
                 law.Looked(true, same, open);
@@ -209,16 +222,28 @@ namespace Astra.Sdk
             }
             catch (Exception e)
             {
-                Threw(e);
+                LeaveOut(e);
                 return false;
             }
         }
 
-        void Threw(Exception e)
+        /// <summary>The hint threw, or gave a door with a spot that is not a number: doors are left out from now
+        /// on, by this walk and by any other look that goes through it (<see cref="HintFailed"/>).</summary>
+        internal bool HintFailed => threw;
+
+        /// <summary>The door's spot is a number: a hint may give NaN for a door it could not place.</summary>
+        internal static bool Placed(in DoorOnWay door) => DoorLaw.Placed(door.At.x, door.At.y, door.At.z);
+
+        internal static Exception NotPlaced(in DoorOnWay door) =>
+            new ArgumentException($"door '{door.Name}' has a spot that is not a number ({door.At})");
+
+        /// <summary>Doors left out from now on, said once.</summary>
+        internal void LeaveOut(Exception e)
         {
+            if (threw) return;
             threw = true;
             Reset();
-            AstraSdk.Warn?.Invoke($"the door hint threw ({e.GetType().Name}: {e.Message}); doors are left out from now on");
+            AstraSdk.Warn?.Invoke($"the door hint failed ({e.GetType().Name}: {e.Message}); doors are left out from now on");
         }
 
         static float Flat(Vector3 v) => new Vector3(v.x, 0, v.z).magnitude;

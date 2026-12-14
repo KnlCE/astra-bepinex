@@ -204,4 +204,21 @@ public class DoorLawTests
         law.Reset();
         Assert.False(law.Holds);
     }
+
+    [Fact]
+    public void A_door_with_a_spot_that_is_not_a_number_is_not_placed_and_would_never_be_reached()
+    {
+        Assert.True(DoorLaw.Placed(1f, 0f, -2f));
+        Assert.False(DoorLaw.Placed(float.NaN, 0f, 0f));
+        Assert.False(DoorLaw.Placed(0f, float.PositiveInfinity, 0f));
+        Assert.False(DoorLaw.Placed(0f, 0f, float.NegativeInfinity));
+        // Why DoorWay leaves such a hint out: held, the door is walked to for good.
+        var law = Closed();
+        for (int i = 0; i < 200; i++)
+        {
+            law.Tick(Dt, float.NaN, 0f, false, out bool arrived, out _);
+            Assert.False(arrived);
+        }
+        Assert.Equal(DoorPhase.ToDoor, law.Phase);
+    }
 }
