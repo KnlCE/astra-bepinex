@@ -221,4 +221,27 @@ public class DoorLawTests
         }
         Assert.Equal(DoorPhase.ToDoor, law.Phase);
     }
+
+    [Fact]
+    public void A_walk_that_does_not_open_doors_never_opens_one_even_if_it_stopped_opening_while_she_stood_there()
+    {
+        // Come to it on a walk that does not open doors: a wall, whatever the game says.
+        var law = Closed();
+        law.Opens = false;
+        law.Tick(Dt, 0.3f, 0f, false, out bool arrived, out _);
+        Assert.True(arrived);
+        Assert.Equal(DoorPhase.Wall, law.Asked(mayOpen: true, standSeconds: 0.5f));
+
+        // Standing at it to open it, and the walk stops opening doors: never opened, a wall.
+        law = Closed();
+        law.Tick(Dt, 0.3f, 0f, false, out arrived, out _);
+        Assert.Equal(DoorPhase.Stand, law.Asked(mayOpen: true, standSeconds: 0.5f));
+        law.Opens = false;
+        for (int i = 0; i < 40; i++)
+        {
+            law.Tick(Dt, 0.3f, 0f, false, out _, out bool openNow);
+            Assert.False(openNow);
+        }
+        Assert.Equal(DoorPhase.Wall, law.Phase);
+    }
 }
