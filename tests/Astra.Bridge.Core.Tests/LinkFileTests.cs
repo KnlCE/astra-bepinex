@@ -119,7 +119,7 @@ public class LinkFileTests
     public void The_profiles_link_folder_is_where_a_game_steam_started_finds_the_file()
     {
         // Launcher 0.6.1 and later write <profile>/link/astra-link.json, and a game Steam starts has
-        // no ASTRA_LINK_FILE (the Link stand, 2026-11-19: Valheim found no file and ran without Link).
+        // no ASTRA_LINK_FILE (on a Link stand, Valheim found no file and ran without Link).
         string dir = Path.Combine(Path.GetTempPath(), "astra-linkfile-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(dir, LinkFile.Folder));
         try

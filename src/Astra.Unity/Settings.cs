@@ -77,7 +77,7 @@ namespace Astra.Unity
                 ColourSpace = c.Bind("Picture", "ColourSpace", "auto",
                     "auto / linear / gamma: how her colours are written into the game's picture. Try the other if she looks too dark or washed out."),
                 // 1080 (the engine's frame ring's own maximum): at 720 she looked blurred beside a
-                // 1440p game (the owner, MiSide, 2026-10-08). The key was MaxPictureHeight = 720 — a
+                // 1440p game (MiSide). The key was MaxPictureHeight = 720 — a
                 // NEW key, so a profile's saved 720 stops applying. Each frame she is in is copied on
                 // the game's main thread until the engine crops to her bounding rect (H4).
                 MaxPictureHeight = c.Bind("Picture", "MaxHeight", 1080, "Her picture's height at most (the game's aspect is kept). Lower = cheaper."),

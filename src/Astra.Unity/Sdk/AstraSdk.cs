@@ -390,7 +390,7 @@ namespace Astra.Sdk
         /// walkable ground (facing up) under the foot's centre — unless there it is a hole deeper than
         /// <paramref name="stepUp"/> below the ground around it, or none: then the highest walkable face
         /// under a disc of <paramref name="radius"/>. Unlike <see cref="GroundBelow"/>'s one thin ray, a crack
-        /// narrower than the disc is no hole (PEAK's basalt columns, 2026-12-12); beside a kerb lower than a
+        /// narrower than the disc is no hole (PEAK's basalt columns); beside a kerb lower than a
         /// step she still stands on the ground under her. The hit's point and normal are the face's own.
         /// <paramref name="skipMovingBodies"/>: a body the physics moves (a rigidbody that is not kinematic:
         /// a crate, a ragdoll) is no ground — off by default (a ship's deck, a cart are such bodies).
@@ -428,8 +428,8 @@ namespace Astra.Sdk
             return false;
         }
 
-        // Degrees from straight BEHIND the player (180 = straight ahead). Behind came first until
-        // 2026-12-02: in PEAK (first person) she kept appearing in the player's back.
+        // Degrees from straight BEHIND the player (180 = straight ahead). Behind came first
+        // once: in PEAK (first person) she kept appearing in the player's back.
         static readonly float[] SpotAngles = { 140, -140, 110, -110, 80, -80, 180, 40, -40, 0 };
 
         /// <summary>

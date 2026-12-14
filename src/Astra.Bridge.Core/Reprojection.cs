@@ -11,7 +11,7 @@ namespace Astra.Bridge
     /// Valheim): there turning the mouse moves the camera by metres, she stands near the centre it turns
     /// about, and a lookup by rotation moved her by the whole angle the camera turned since her picture's
     /// camera — every new picture put her back, so she shook whenever the camera turned, more the older
-    /// the picture (Valheim B4, 2026-11-17: 1 frame old at 60 FPS, 6–15 uncapped).</para>
+    /// the picture (Valheim: 1 frame old at 60 FPS, 6–15 uncapped).</para>
     /// <para><see cref="ThroughHer"/> gives the homography of the plane through her centre, facing the
     /// camera her picture was drawn for: exact for every point at her depth whatever the camera did, off
     /// for the rest of her body only by the parallax of her own depth, and the rotation itself when the

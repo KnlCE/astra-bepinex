@@ -13,7 +13,7 @@ namespace Astra.Sdk
     /// that walks her by <see cref="Gait"/>): register one with <c>astra.UsePathHint(...)</c>, read it as
     /// <see cref="FrameContext.Paths"/>. She walks straight at where she is going unless a path is bent
     /// around a wall or through a door; with no hint, or none found, she walks straight as she always has.
-    /// Why (R.E.P.O., live check 2026-12-11): going straight at you, she pressed into every door frame and
+    /// Why (R.E.P.O.): going straight at you, she pressed into every door frame and
     /// bump by the walls until she was put near you in her puff.
     /// </summary>
     public interface IPathHint
@@ -71,7 +71,7 @@ namespace Astra.Sdk
     /// A way across a game's own baked navigation mesh (Unity's <see cref="NavMesh"/>: the one its creatures
     /// walk), for a companion who is not a body in the game's physics: the path is what keeps her out of
     /// walls. Read-only: asking for a path changes nothing in the game. (From astra-repo, where it was
-    /// written for R.E.P.O.'s carts and carrying, 2026-12-11; Mono games for now.)
+    /// written for R.E.P.O.'s carts and carrying; Mono games for now.)
     /// </summary>
     public static class NavPath
     {

@@ -11,7 +11,7 @@ namespace Astra.Bridge
     /// (<c>Astra.Unity.PathSteer</c>). The rule it keeps: a straight path (one leg, the corner is the goal)
     /// changes nothing — on open ground she walks as before; only a bent one turns her want toward its
     /// next corner, at the same pace, slowed into the turn (a sharp turn almost at a walk: at speed her
-    /// gait's arc would catch the door's jamb). Why a path at all (R.E.P.O., live check 2026-12-11): going
+    /// gait's arc would catch the door's jamb). Why a path at all (R.E.P.O.): going
     /// straight, she stumbled at every turn and bump and pressed into nearly every doorway.
     /// </summary>
     internal sealed class PathCursor

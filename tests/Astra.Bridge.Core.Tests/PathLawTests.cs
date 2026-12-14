@@ -6,7 +6,7 @@ using Xunit;
 /// <summary>
 /// <see cref="PathLaw"/> and <see cref="PathCursor"/>: a straight path changes nothing, a bent one turns
 /// her want toward its next corner at the same pace and slows her into a sharp turn, corners are passed
-/// in order, and a jump on the way is no way (ea's notes for the path hint, 2026-12-11).
+/// in order, and a jump on the way is no way.
 /// </summary>
 public class PathLawTests
 {

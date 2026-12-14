@@ -414,7 +414,7 @@ namespace Astra.Unity
             }
 
             // Her motion, measured — her OWN: on a carrier, from where it took her (a ship that lands made her
-            // run on the spot when it was measured in the world: Lethal Company, 2026-12-12). A jump of metres
+            // run on the spot when it was measured in the world: Lethal Company). A jump of metres
             // in a frame is a teleport, not speed; a carrier taken, left or switched leaves this frame's motion
             // unknown, and her speed holds. Each is a cut for the engine (Her.Cut).
             float dt = Mathf.Max(frame.DeltaTime, 1e-4f);

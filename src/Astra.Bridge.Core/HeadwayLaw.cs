@@ -9,7 +9,7 @@ namespace Astra.Bridge
     /// stock follower keeps one (<c>Astra.Unity.FollowBrain</c>): held up while she follows, she appears
     /// near you in her puff; while she strolls, the stroll ends; with no way to you (a path hint), she
     /// goes at once.
-    /// <para>Why a window and not a frame (PEAK, the owner, 2026-12-11: she stopped in a bush and stood
+    /// <para>Why a window and not a frame (PEAK: she stopped in a bush and stood
     /// there until you were past the teleport distance; R.E.P.O. the same). The old rule asked each
     /// frame whether she moved less than a tenth of her step and started again from nothing the first
     /// frame she did not: in a bush she shuffles sideways along its branches, and any shuffle faster
@@ -134,7 +134,7 @@ namespace Astra.Bridge
         /// <summary>Her steps in a window of <paramref name="during"/> seconds meant enough
         /// (<paramref name="stepped"/>) for their headway to say anything: not turning on the spot, not
         /// falling with her stride stopped. Whatever reports a share of it asks this first (the follower's
-        /// Verbose note printed "0.0 of 0.0" in a fall: R.E.P.O.'s live check, 2026-12-12).</summary>
+        /// Verbose note printed "0.0 of 0.0" in a fall in R.E.P.O.).</summary>
         internal static bool Stepping(float stepped, float during) => stepped > LeastPace * during;
 
         /// <summary>Up against something, her stride is what it lets through plus a lean

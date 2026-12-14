@@ -5,7 +5,7 @@ using Xunit;
 
 /// <summary>
 /// <see cref="Headway"/>: held up is a WINDOW of her steps getting nowhere along themselves — a wall, a
-/// bush she shuffles in (PEAK, 2026-12-11: she stood in one until you were past the teleport distance) —
+/// bush she shuffles in (PEAK: she stood in one until you were past the teleport distance) —
 /// and never her setting off, turning, arriving, keeping pace beside you or being outrun.
 /// She walks by <see cref="GaitLaw"/> and leans by <see cref="Headway.Lean"/>, as the stock follower does.
 /// </summary>
@@ -206,7 +206,7 @@ public class HeadwayTests
     [Fact]
     public void Wanting_to_go_with_her_stride_stopped_says_nothing()
     {
-        // A fall at a level's start (R.E.P.O.'s live check, 2026-12-12): she means to come (3 m/s) but her
+        // A fall at a level's start (R.E.P.O.): she means to come (3 m/s) but her
         // stride is all but stopped, millimetres a frame, and what little it does is pushed back. A share
         // of that is noise: neither held up nor worth a note ("held up: 0.0 of 0.0").
         const float dt = 1f / 60;
@@ -220,7 +220,7 @@ public class HeadwayTests
     [Fact]
     public void While_a_carrier_moves_her_she_is_never_held_up_on_one_that_stands_still_she_is()
     {
-        // A ship landing (Lethal Company, 2026-12-13): its walls move into her step every frame, and the
+        // A ship landing (Lethal Company): its walls move into her step every frame, and the
         // game moves their colliders later than her. Counted, that puffed her out of the ship.
         const float dt = 1f / 60;
         var moving = new Her();

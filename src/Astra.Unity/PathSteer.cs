@@ -97,7 +97,7 @@ namespace Astra.Unity
         /// something, else <paramref name="flat"/> (the straight line). Asks the hint at once when the way it
         /// holds leads anywhere else (<see cref="PathLaw.AwayMoved"/>; her place beside you is a metre or more
         /// from you): deciding she was near you by the way to her old place beside you, the straight line
-        /// through a wall counted, and she stopped behind it (live check 2026-12-12).
+        /// through a wall counted, and she stopped behind it (R.E.P.O.).
         /// </summary>
         internal float Away(FrameContext f, Vector3 her, Vector3 goal, float flat, Action<string> note)
         {
@@ -184,7 +184,7 @@ namespace Astra.Unity
 
         /// <summary>The way to <paramref name="goal"/>; with none to it, the way to the nearest walkable
         /// point she sees it from, and the goal after it (a tent, a nook the mesh leaves out: she was put
-        /// inside in her puff rather than walk in, live check 2026-12-12).</summary>
+        /// inside in her puff rather than walk in: R.E.P.O.).</summary>
         bool Ask(FrameContext f, Vector3 her, Vector3 goal, Action<string> note, out bool edge)
         {
             edge = false;

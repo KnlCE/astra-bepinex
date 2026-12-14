@@ -14,8 +14,8 @@ namespace Astra.Unity
     /// so the game's own look is laid over her
     /// as over everything else in its world: its colour grading, and the renderer features a stylised
     /// game builds its picture with (Extermination Ship's pixelation, dithering and posterisation —
-    /// composited over the finished frame she stood out sharp and clean among them, the owner's
-    /// first look, 2026-10-08).
+    /// composited over the finished frame she stood out sharp and clean among them
+    /// at first sight).
     /// <para>
     /// The GPU tests her depth against the camera's depth BUFFER (the composite shader's pass 1
     /// outputs it as SV_Depth, as in HDRP), not against the depth TEXTURE; then pass 2 WRITES her

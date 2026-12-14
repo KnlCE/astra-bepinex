@@ -14,7 +14,7 @@ namespace Astra.Bridge
         /// she is behind the camera, off screen) is never drawn, by design. So "none is drawn" is the
         /// drawing's fault only when pictures with her in them arrived: blaming the pipeline for
         /// pictures that held nothing sent players and reporters looking in the wrong place (seen in
-        /// ULTRAKILL, MiSide and REPO, 2026-10-15, whenever she stood behind the player).</para>
+        /// ULTRAKILL, MiSide and REPO, whenever she stood behind the player).</para>
         /// </summary>
         /// <param name="shown">She is shown (not toggled off, the link is up).</param>
         /// <param name="pictures">Pictures that arrived in the period.</param>

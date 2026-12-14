@@ -20,7 +20,7 @@ namespace Astra.Unity
     /// <item>she slides along walls, steps up and down, falls off ledges, and appears near you (in
     /// front of you at a side first) when you are far or she is stuck.</item>
     /// </list>
-    /// Why (the owner, PEAK, 2026-12-02): she used to keep a spot a step behind and beside you that
+    /// Why (PEAK): she used to keep a spot a step behind and beside you that
     /// turned with your LOOK, so looking at her sent her round to your back, and she matched your
     /// every step at 1.6 m. An integration's brain may call this for the frames it has nothing better
     /// to do (<see cref="FrameContext.Default"/>).
@@ -39,8 +39,8 @@ namespace Astra.Unity
         // Her GAIT (how a person speeds up, slows down and turns) is Astra.Sdk.Gait, the law an
         // integration's own walking uses too (Astra.Bridge.GaitLaw holds it and its reasons).
         /// <summary>Your pace as she paces you: the SampleEvery steps eased in — a step every 0.15 s made
-        /// her speed and heading twitch beside you (the owner, Cyberpunk, 2026-12-06: «когда она бежит
-        /// рядом — её заметно потрясывает»).</summary>
+        /// her speed and heading twitch beside you (Cyberpunk: she shook visibly running
+        /// beside you).</summary>
         const float PaceTau = 0.35f;
         /// <summary>Your position as she walks with you: led by your eased pace, a body's centimetre
         /// jitter eased out (her place beside you swung with it).</summary>
@@ -53,9 +53,8 @@ namespace Astra.Unity
         const float CatchUp = 0.5f, CatchUpBase = 0.6f, CatchUpPerPace = 0.25f, CatchUpPerUnit = 0.06f, CatchUpTop = 2f;
         /// <summary>You stopped: she walks up at 1.2, a little faster the further she is, a jog at most.</summary>
         const float WalkUp = 1.2f, WalkUpPerUnit = 0.35f, WalkUpTop = 3.8f;
-        /// <summary>A teleport in a PUFF OF SMOKE (the owner, 2026-12-06: «когда она телепортируется,
-        /// она должна делать это с анимацией дымка, которую мы используем при переодевании … с места
-        /// исчезновения взрыв дыма и в месте появления»): she vanishes in a puff where she stands
+        /// <summary>A teleport in a PUFF OF SMOKE (the dress smoke, a burst where
+        /// she vanishes and another where she appears): she vanishes in a puff where she stands
         /// (<c>teleport_out</c>), and this long after she is put near you in another
         /// (<c>teleport_in</c>) — the dress smoke's own swap lead; PuffDone later <c>teleport_done</c>
         /// lets it go. Her animation set throws the smoke (astra-companion's teleport rows).</summary>
@@ -72,8 +71,8 @@ namespace Astra.Unity
         Vector3 vel;
         bool havePlayer;
         float walking;
-        // Her height: on the ground under her foot (a crack between basalt columns is no hole: PEAK,
-        // 2026-12-12), falling past a step down; with nothing below at all she falls (and is put near you
+        // Her height: on the ground under her foot (a crack between basalt columns is no hole:
+        // PEAK), falling past a step down; with nothing below at all she falls (and is put near you
         // after 3 s). The same Footing a brain that walks her itself keeps.
         readonly Footing feet = new Footing { HoldWithoutGround = false };
         // Held up: her headway over the last seconds she meant to go (Astra.Bridge.Headway holds the law
@@ -89,7 +88,7 @@ namespace Astra.Unity
         float heldNoteIn;
         // The player's velocity, from where the feet were at least SampleEvery ago — never frame to
         // frame: a physics-driven body (PEAK's ragdoll scouts) jitters by centimetres a frame, which
-        // at 120 FPS read as walking, and she never thought you stood still (2026-12-02).
+        // at 120 FPS read as walking, and she never thought you stood still.
         const float SampleEvery = 0.15f;
         /// <summary>How often the ground is looked for on the way to a spot she roams to, metres.</summary>
         const float PathEvery = 0.5f;
@@ -224,7 +223,7 @@ namespace Astra.Unity
             float leash = Mathf.Max(s.FollowStart, s.RoamRadius + 1f);
             if (mode != Mode.Follow && (runsOff || flat > (goingAway ? s.FollowStart : leash))) StartFollow(s);
             // Standing near you only through a wall (the way round past where she would set off): she comes
-            // round, rather than wait there until you walk off (live check 2026-12-12).
+            // round, rather than wait there until you walk off (R.E.P.O.).
             else if (mode == Mode.Idle && paths.FartherRound(f, her.Position, target, flat, s.FollowStart, dt, Verbose ? Note : null))
                 StartFollow(s);
 
@@ -261,7 +260,7 @@ namespace Astra.Unity
 
             // Standing with nowhere to go, her heading is the way she faces: she sets off from there,
             // turning on the spot first (taken again every frame she meant to go, a stroll behind her
-            // never started: 7 of 60, 2026-12-06).
+            // never started: 7 of 60).
             float wantFlat = new Vector3(want.x, 0, want.z).magnitude;
             if (gait.Speed < 0.05f && wantFlat <= SetOff) gait.Heading = Mathf.Atan2(her.Facing.z, her.Facing.x);
             gait.Step(want, dt);
@@ -281,7 +280,7 @@ namespace Astra.Unity
             Headway.Lean(ref gait.Speed, ref gait.Change, horizontal.magnitude * dt, new Vector3(moved.x, 0, moved.z).magnitude, dt);
             // Held up while strolling: the stroll ends (while following: her puff, above). Verbose says what
             // she met: a stroll that ends at once, again and again, is a collider of the ground mask she
-            // should walk through (PEAK's self-check, 2026-12-12: 9 strolls of 34 ended so, no culprit seen).
+            // should walk through (PEAK: 9 strolls of 34 ended so, no culprit seen).
             if (mode == Mode.Roam && roamLeft > 0.4f && headway.HeldUp(Headway.StrollEndsAfter, out float rFor, out float rStepped, out float rGot))
             {
                 roamLeft = 0.4f;
@@ -308,8 +307,8 @@ namespace Astra.Unity
             // Face where she goes. Standing, she turns to you — from a little way off once you are
             // well to her side, close by (you came up to her) to your face almost at once — and
             // then all the way round, toward your smoothed position: turning only past 35° and
-            // stopping AT 35° made her twitch left and right when you stood at her (PEAK,
-            // 2026-12-02). After a stroll she looks around a moment first, unless you are near.
+            // stopping AT 35° made her twitch left and right when you stood at her
+            // (PEAK). After a stroll she looks around a moment first, unless you are near.
             float going = new Vector3(vel.x, 0, vel.z).magnitude;
             var toLook = new Vector3(lookAt.x - her.Position.x, 0, lookAt.z - her.Position.z);
             // setting off: she turns the way she will go (her gait's heading) before she walks
@@ -371,7 +370,7 @@ namespace Astra.Unity
                 float stopAt = tripDistance + 0.5f;
                 // Round a wall, how far she is is the way's length, not the line through the wall (she
                 // stopped behind the wall of your room) — the way to YOU, asked now: the one she held led to
-                // her place beside you while you walked, and through the wall she was "near" (2026-12-12).
+                // her place beside you while you walked, and through the wall she was "near".
                 float away = paths.Away(f, at, target, flat, Verbose ? Note : null);
                 if (away <= stopAt)
                 {
@@ -459,7 +458,7 @@ namespace Astra.Unity
                 if (Mathf.Abs(ground.point.y - her.y) > rise) { steep++; continue; }
                 // Ground she can stand on wherever she stops near it (her gait halts within ArrivedWithin of
                 // it): no higher ground around it than under it — a spot over a crack between basalt columns,
-                // or at a step's foot, is not one (PEAK, 2026-12-12: she fell in and was put back in her puff).
+                // or at a step's foot, is not one (PEAK: she fell in and was put back in her puff).
                 if (!f.SupportBelow(above, 2 * rise + 0.5f, Gait.ArrivedWithin, out var footing) || footing.point.y - ground.point.y > 0.15f)
                 {
                     uneven++;
@@ -474,7 +473,7 @@ namespace Astra.Unity
                     continue;
                 }
                 // Ground all the way there, no step on it taller than a stair: a spot below the rock she stands on
-                // is in sight and within the slope, and she walked off its edge to it and fell (PEAK, 2026-12-13).
+                // is in sight and within the slope, and she walked off its edge to it and fell (PEAK).
                 if (!WalkableTo(f, feet, her, ground.point))
                 {
                     drop++;

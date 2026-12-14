@@ -228,7 +228,7 @@ namespace Astra.Unity
         /// first, by a ray — unless there it is a hole deeper than <paramref name="climbOut"/> below the ground
         /// around it, or no ground at all: then the highest walkable face under a disc of
         /// <paramref name="radius"/> (a sphere swept down), so a crack narrower than the disc is no hole
-        /// (PEAK's basalt columns, 2026-12-12: a thin ray fell between them). The centre wins otherwise, so
+        /// (PEAK's basalt columns: a thin ray fell between them). The centre wins otherwise, so
         /// beside a kerb or a crate lower than a step she stands on the ground under her, not on the kerb's
         /// edge a disc away. Where the sphere meets an EDGE its normal points from the edge to its centre,
         /// not up the face (a column's rim read as a wall): each face it met is read again by a short ray

@@ -4,7 +4,7 @@ using Xunit;
 
 /// <summary>
 /// <see cref="LinkLife"/>: hiding her keeps the link to Astra; turning her off in the game or having
-/// nothing to draw her with lets it go. On PEAK (2026-12-11), the toggle key closed the link, the
+/// nothing to draw her with lets it go. On PEAK, the toggle key closed the link, the
 /// games-only engine exited 8 s later, and pressing the key again found no Astra to connect to.
 /// </summary>
 public class LinkLifeTests
