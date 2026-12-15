@@ -107,6 +107,9 @@ namespace Astra.Unity
         // Idle: how long until she roams; how long she keeps looking where she looked.
         float idleLeft = 3f, lookAroundLeft;
         bool turning;
+        // How long ago she last turned to you standing: a stroll waits until she has looked at you a moment
+        // (StandLaw.StrollWait).
+        float sinceTurned = 99f;
         // Roam: where to, how fast, for how long at most.
         Vector3 roamTo;
         float roamSpeed, roamLeft;
@@ -326,12 +329,8 @@ namespace Astra.Unity
             if (near) lookAroundLeft = 0;
             if (going > 0.3f || settingOff) turning = false;
             else if (toLook.magnitude < 0.35f) turning = false; // you stand in her: no bearing to keep
-            else
-            {
-                float off = Vector3.Angle(her.Facing, face);
-                if (!turning && off > (near ? 12f : 35f) && lookAroundLeft <= 0) turning = true;
-                else if (turning && off < 3f) turning = false;
-            }
+            else turning = StandLaw.Turning(turning, Vector3.Angle(her.Facing, face), near, lookAroundLeft > 0);
+            sinceTurned = turning ? 0 : sinceTurned + dt;
             if (face.sqrMagnitude > 1e-4f && (going > 0.3f || settingOff || turning))
                 her.Facing = Vector3.RotateTowards(her.Facing, face.normalized, (near ? 3.5f : 4.7f) * dt, 0f);
 
@@ -418,6 +417,14 @@ namespace Astra.Unity
             if (pace > Walking) idleLeft = Mathf.Max(idleLeft, 1.5f);
             idleLeft -= dt;
             if (idleLeft > 0) return;
+            // Just turned to you, she looks at you a moment before she strolls off: a stroll due the moment after set
+            // off the same way round from where the turn left her, the two one turn of 200–310° (StandLaw).
+            float wait = StandLaw.StrollWait(sinceTurned);
+            if (wait > 0)
+            {
+                idleLeft = wait;
+                return;
+            }
             if (PickRoam(f))
             {
                 mode = Mode.Roam;
