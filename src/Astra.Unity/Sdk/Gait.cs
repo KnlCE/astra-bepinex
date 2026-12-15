@@ -49,15 +49,14 @@ namespace Astra.Sdk
         /// instead of stopping dead and setting off from nothing (R.E.P.O.: a walk back handed to the stock
         /// follower at 3 units/s). The foundation measures her own moves (on a <see cref="Her.Carrier"/>, on
         /// it); she stands after a cut, a placement (a frame's jump the frame before did not make), and a
-        /// menu, a pause or a load (a move over 0.25 s or 3 frames old), and the stride is never faster
-        /// than 1.25 × <see cref="FollowSettings.MaxSpeed"/>.
+        /// menu, a pause or a load (a move over 0.25 s or 3 frames old), and after a frame in the air (a
+        /// leap or a fall is not walked: <see cref="Her.Airborne"/>). The stride is never faster than
+        /// 1.25 × <see cref="FollowSettings.MaxSpeed"/>, nor than a run (3.5 units/s).
         /// </summary>
         public static Gait Moving(FrameContext f)
         {
             var her = f.Her;
-            return GaitLaw.Taken(her.strideLast.x, her.strideLast.z, her.strideBefore.x, her.strideBefore.z,
-                f.Follow.MaxSpeed, Time.frameCount - her.strideFrame, Time.realtimeSinceStartup - her.strideAt,
-                out float heading, out float speed)
+            return her.stride.Take(f.Follow.MaxSpeed, Time.frameCount, Time.realtimeSinceStartup, out float heading, out float speed)
                 ? new Gait { Heading = heading, Speed = speed }
                 : Standing(her.Facing);
         }

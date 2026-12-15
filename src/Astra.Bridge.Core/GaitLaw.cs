@@ -99,8 +99,12 @@ namespace Astra.Bridge
         }
 
         /// <summary>A stride taken over goes no faster than this many times her top speed (the stock
-        /// follower's own ceiling, a little over MaxSpeed after a fast player).</summary>
+        /// follower's own ceiling, a little over MaxSpeed after a fast player)...</summary>
         internal const float TakeTop = 1.25f;
+        /// <summary>...nor than a run, units/s: what she carries on in from another's frames is a walk or a
+        /// run, which she halts from in a step or two (about 2 units from this). From 8.75 units/s (PEAK:
+        /// 1.25 × its MaxSpeed 7) she halted 9.7 units on, past the ledge she was meant to stand on.</summary>
+        internal const float TakeRun = 3.5f;
         /// <summary>The two frames' moves of a stride agree within this, radians (45°): a frame that went
         /// another way than the one before was a placement, not a step.</summary>
         internal const float TakeAgree = (float)(Math.PI / 4);
@@ -116,8 +120,8 @@ namespace Astra.Bridge
         /// the last frame measured (<paramref name="lastX"/>, <paramref name="lastZ"/>, units/s) and of the
         /// frame before it (<paramref name="beforeX"/>, <paramref name="beforeZ"/>; zero when that frame was
         /// not measured or was a cut). True with her <paramref name="heading"/> and <paramref name="speed"/>
-        /// when the two agree within TakeAgree: the slower of them, at most TakeTop × <paramref name="top"/>,
-        /// headed the way the last one went. False (she stands) when either is under TakeFrom, the two
+        /// when the two agree within TakeAgree: the slower of them, at most TakeTop × <paramref name="top"/>
+        /// and at most TakeRun, headed the way the last one went. False (she stands) when either is under TakeFrom, the two
         /// part, or the last move is older than TakeWithinFrames frames
         /// (<paramref name="framesSince"/>: 1 is the frame just gone) or TakeWithinSeconds real seconds
         /// (<paramref name="secondsSince"/>). Why: whoever walked her, the brain after it started her from
@@ -138,7 +142,7 @@ namespace Astra.Bridge
             float cos = (lastX * beforeX + lastZ * beforeZ) / (last * before);
             if (!(cos >= (float)Math.Cos(TakeAgree))) return false;
             heading = (float)Math.Atan2(lastZ, lastX);
-            speed = Math.Min(Math.Min(last, before), TakeTop * top);
+            speed = Math.Min(Math.Min(last, before), Math.Min(TakeTop * top, TakeRun));
             return true;
         }
 

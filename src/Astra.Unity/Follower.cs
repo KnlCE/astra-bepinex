@@ -272,10 +272,18 @@ namespace Astra.Unity
             if (gait.Speed < 0.05f && wantFlat <= SetOff) gait.Heading = Mathf.Atan2(her.Facing.z, her.Facing.x);
             // Standing about with her stride still on (arrived, a stroll over, taken over walking away): she stops as
             // a person does (GaitLaw.Halt), not on the tail of a stop that creeps on for seconds, her feet sliding.
-            if (mode == Mode.Idle && gait.Speed > 0) GaitLaw.Halt(ref gait.Speed, ref gait.Change, dt);
+            bool braking = mode == Mode.Idle && gait.Speed > 0;
+            if (braking) GaitLaw.Halt(ref gait.Speed, ref gait.Change, dt);
             else gait.Step(want, dt);
             var horizontal = gait.Velocity;
             var moved = Slide(f, horizontal * dt);
+            // Halting, never off the ground she stands on (a ledge, a stair's edge, a drop), as Halt: the footing
+            // check her strolls are picked by. Where it ends she stops, there.
+            if (braking && moved.sqrMagnitude > 1e-8f && !WalkableTo(f, feet, her.Position, her.Position + moved))
+            {
+                moved = Vector3.zero;
+                gait.Stop();
+            }
             // How far her step got her: after the colliders, before what she gives up on purpose below.
             headway.Add(dt, wantFlat, horizontal.x * dt, horizontal.z * dt, moved.x, moved.z);
             // ...and no step of hers takes her nearer you in it (her gait may still be turning away).
@@ -724,8 +732,10 @@ namespace Astra.Unity
             }
             vel = new Vector3(moved.x / dt, 0, moved.z / dt);
             feet.Step(f, her.Position);
-            // Still halting, she looks the way she goes; standing, she turns to what she waits facing once it is
-            // over 20° off, and all the way round: stopping at 20° had her turn again at its every step.
+            // Still halting, she looks the way she goes (she slid on sideways for up to 2 s when nothing turned her);
+            // standing, she turns to what she waits facing once it is over 20° off, and all the way round:
+            // stopping at 20° had her turn again at its every step.
+            if (gait.Speed > 0.3f) her.Facing = Vector3.RotateTowards(her.Facing, gait.Direction, 4.7f * dt, 0f);
             var face = lookAt - her.Position;
             face.y = 0;
             if (gait.Speed > 0.3f || face.sqrMagnitude <= 1e-4f) holdTurning = false;

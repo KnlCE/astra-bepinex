@@ -431,12 +431,9 @@ namespace Astra.Unity
             else if (!switched) velocity = Vector3.Lerp(velocity, moved / dt, 1 - Mathf.Exp(-dt * 12));
             if (!Finite(velocity)) velocity = Vector3.zero;
             // ...and her stride, unsmoothed, for a brain that takes her over walking (Gait.Moving): this frame's
-            // own move and the frame before's; none across a cut or a carrier taken, left or switched.
-            int now = Time.frameCount;
-            her.strideBefore = her.strideFrame == now - 1 ? her.strideLast : Vector3.zero;
-            her.strideLast = jumped || switched || !Finite(moved) ? Vector3.zero : moved / dt;
-            her.strideFrame = now;
-            her.strideAt = Time.realtimeSinceStartup;
+            // own move and the frame before's; none across a cut or a carrier taken, left or switched, nor in the
+            // air (a brain's leap: PEAK flew her over the ground at up to 8.75 units/s, and she halted from that).
+            her.stride.Record(Time.frameCount, Time.realtimeSinceStartup, moved.x, moved.z, dt, jumped || switched, her.Airborne);
             cutOwed |= jumped || switched;
             carrierId = id;
             if (carrier != null)

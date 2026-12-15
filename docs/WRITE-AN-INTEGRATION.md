@@ -315,7 +315,9 @@ at a right angle (`CornerPace(from, corner, next)` is that speed, for a brain th
 When the brain takes her over from another (the stock follower had her, or another walk of yours),
 start from `Gait.Moving(f)`, not `Standing`: the stride she is in, measured by the foundation from her
 own moves, so she carries on instead of stopping dead and setting off again. It is standing after a
-cut, a placement (a frame's jump the frame before did not make), and a menu or a load. The stock
+cut, a placement (a frame's jump the frame before did not make), a menu or a load, and after a frame in the
+air (`Her.Airborne`: a leap you fly her through hands her back standing); it is never faster than a run
+(3.5 units/s). The stock
 follower does the same when a brain hands her back (`f.Default.Step(f)` after frames it did not have):
 taken over walking your way, she goes on with you and slows in her stride into where she stops; walking
 away, she halts in her stride. To end a walk standing, `f.Halt(lookAt)` rather than `f.Hold(lookAt)`.

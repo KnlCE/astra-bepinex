@@ -326,12 +326,9 @@ namespace Astra.Sdk
 
         internal bool cut;
 
-        // Her own moves (units/s; on a carrier, on it) of the last frame measured and of the frame before it
-        // (zero when that one was not measured), and that last frame and its real time: what
-        // Gait.Moving takes her stride from. The driver measures them after every brain's frame.
-        internal Vector3 strideLast, strideBefore;
-        internal int strideFrame = -10;
-        internal float strideAt;
+        // Her own moves (on a carrier, on it) of the last two frames: what Gait.Moving takes her stride from.
+        // The driver measures them after every brain's frame (Astra.Bridge.StrideLog).
+        internal Astra.Bridge.StrideLog stride;
 
         /// <summary>Her next placement is no motion: she was put somewhere at once (a puff, a seat out of
         /// sight). Her hair and clothes keep their shape instead of swinging from the jump. The stock

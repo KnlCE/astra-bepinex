@@ -143,15 +143,88 @@ public class GaitLawTests
     }
 
     [Fact]
-    public void A_stride_taken_over_is_never_past_her_top_nor_anything_but_a_number()
+    public void A_stride_taken_over_is_never_past_her_top_nor_a_run_nor_anything_but_a_number()
     {
-        Assert.True(Take(12, 0, 12, 0, out _, out float speed, top: 7));
-        Assert.Equal(GaitLaw.TakeTop * 7, speed, 4);
+        Assert.True(Take(12, 0, 12, 0, out _, out float speed, top: 2));
+        Assert.Equal(GaitLaw.TakeTop * 2, speed, 4);
+        Assert.True(Take(12, 0, 12, 0, out _, out speed, top: 7));
+        Assert.Equal(GaitLaw.TakeRun, speed, 4);
         Assert.False(Take(float.NaN, 0, 3, 0, out _, out speed));
         Assert.False(Take(float.PositiveInfinity, 0, 3, 0, out _, out speed));
         Assert.False(Take(3, 0, 3, 0, out _, out speed, top: 0));
         Assert.False(Take(0.01f, 0, 0.01f, 0, out _, out speed)); // standing, give or take a jitter
         Assert.Equal(0f, speed);
+    }
+
+    // A brain's leap as PEAK flies her (MountainBrain.Fly): over the ground at a steady speed, in the air until
+    // its last frame, then handed back (f.Default.Step). The log the driver keeps of it, and the stride taken
+    // over the frame after.
+    static bool TakeAfterLeap(float metres, bool logTheAir, out float speed)
+    {
+        float duration = Math.Clamp(0.45f + metres * 0.06f, 0.6f, 1.6f);
+        var log = new StrideLog();
+        int frame = 1000;
+        float time = 100, t = 0, x = 0;
+        while (t < 1)
+        {
+            frame++;
+            time += Dt;
+            t = Math.Min(1, t + Dt / duration);
+            float nx = metres * t;
+            log.Record(frame, time, nx - x, 0, Dt, cut: false, airborne: logTheAir && t < 1);
+            x = nx;
+        }
+        return log.Take(top: 7, now: frame + 1, realNow: time + Dt, out _, out speed);
+    }
+
+    [Fact]
+    public void A_leap_hands_her_back_standing_not_gliding_on()
+    {
+        // 14 m in 1.29 s (10.9 m/s over the ground): its frames are in the air, so there is no stride.
+        Assert.False(TakeAfterLeap(14, logTheAir: true, out float speed));
+        Assert.Equal(0f, speed);
+        // Had the air counted, she took over at the cap and halted from it...
+        Assert.True(TakeAfterLeap(14, logTheAir: false, out speed));
+        Assert.Equal(GaitLaw.TakeRun, speed, 4);
+    }
+
+    [Fact]
+    public void From_the_fastest_stride_taken_over_she_halts_in_a_couple_of_units()
+    {
+        // The cap: a run. From it, a halt of about two units...
+        Assert.True(Take(12, 0, 12, 0, out _, out float speed, top: 7));
+        var run = Halt(speed);
+        Assert.InRange(run.went, 1.2f, 2.5f);
+        // ...where from 1.25 × PEAK's MaxSpeed 7 it went on for nearly ten, off the ledge she was to stand on.
+        Assert.True(Halt(GaitLaw.TakeTop * 7).went > 8f);
+        TestContext.Current.TestOutputHelper?.WriteLine($"halt from {speed}: {run.went:0.00} in {run.took:0.00} s; from {GaitLaw.TakeTop * 7}: {Halt(GaitLaw.TakeTop * 7).went:0.0}");
+    }
+
+    [Fact]
+    public void The_log_keeps_no_stride_across_a_cut_a_missed_frame_or_the_air()
+    {
+        var log = new StrideLog();
+        log.Record(10, 1.00f, 0.05f, 0, Dt, false, false);
+        log.Record(11, 1.02f, 0.05f, 0, Dt, false, false);
+        Assert.True(log.Take(7, 12, 1.03f, out float heading, out float speed));
+        Assert.Equal(3f, speed, 3);
+        Assert.Equal(0f, heading, 4);
+        // A cut (a teleport, a carrier switched) the last frame: she stands.
+        log.Record(12, 1.04f, 0.05f, 0, Dt, cut: true, airborne: false);
+        Assert.False(log.Take(7, 13, 1.05f, out _, out _));
+        // A frame the driver did not measure in between: the one before it is no part of her stride.
+        log.Record(14, 1.08f, 0.05f, 0, Dt, false, false);
+        log.Record(16, 1.12f, 0.05f, 0, Dt, false, false);
+        Assert.False(log.Take(7, 17, 1.13f, out _, out _));
+        // Landing from the air: the first frame on the ground is not yet a stride.
+        log.Record(17, 1.14f, 0.05f, 0, Dt, false, airborne: true);
+        log.Record(18, 1.16f, 0.05f, 0, Dt, false, false);
+        Assert.False(log.Take(7, 19, 1.17f, out _, out _));
+        log.Record(19, 1.18f, 0.05f, 0, Dt, false, false);
+        Assert.True(log.Take(7, 20, 1.19f, out _, out _));
+        // Not a number: no stride.
+        log.Record(20, 1.20f, float.NaN, 0, Dt, false, false);
+        Assert.False(log.Take(7, 21, 1.21f, out _, out _));
     }
 
     // A halt from a speed (and a starting change): how far she went, how long it took, the hardest brake.
