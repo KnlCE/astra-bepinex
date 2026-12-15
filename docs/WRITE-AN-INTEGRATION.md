@@ -257,7 +257,8 @@ A brain is an `IBrain` with one method, `Step(FrameContext f)`, called every fra
 | `Raycast`, `CapsuleCast`, `GroundBelow` | physics queries that skip the player's own colliders and triggers |
 | `SupportBelow(point, reach, radius, out hit)` | the ground a foot stands on: under its centre, or where that is a hole deeper than a step, the highest walkable face under a disc (a crack narrower than it is no hole); `skipMovingBodies` leaves out bodies the physics moves |
 | `TrySpotNear(feet, forward, distance, out spot)` | a place to stand about `distance` from the feet: in front at a side first, then the sides, then straight ahead, then behind; false when there is none |
-| `Hold(lookAt)` | stay where she is under gravity, turned toward `lookAt` |
+| `Hold(lookAt)` | stay where she is under gravity, turned toward `lookAt` once it is over 20° off; walking, she stops dead (for a spot she must stand on exactly) |
+| `Halt(lookAt)` | as `Hold`, after she comes to a halt in her stride as a person does (about 0.4 units from a walk, 1.4 from a jog at 3, under a second), never off the ground she stands on or into the player's personal space (an order to wait, a walk that ends by the player) |
 
 | `Her` | |
 |---|---|
@@ -310,6 +311,14 @@ Give the corner after the one she heads for. At speed her gait turns in an arc v
 right angle at full pace swings her about a metre off the path, into a door's jamb or over the edge
 of a stair. With the corner after, she slows into the turn as the stock follower does: about a walk
 at a right angle (`CornerPace(from, corner, next)` is that speed, for a brain that calls `Step`).
+
+When the brain takes her over from another (the stock follower had her, or another walk of yours),
+start from `Gait.Moving(f)`, not `Standing`: the stride she is in, measured by the foundation from her
+own moves, so she carries on instead of stopping dead and setting off again. It is standing after a
+cut, a placement (a frame's jump the frame before did not make), and a menu or a load. The stock
+follower does the same when a brain hands her back (`f.Default.Step(f)` after frames it did not have):
+taken over walking your way, she goes on with you and slows in her stride into where she stops; walking
+away, she halts in her stride. To end a walk standing, `f.Halt(lookAt)` rather than `f.Hold(lookAt)`.
 
 `Step(want, dt)` takes the velocity she wants instead of a place; `ArriveSpeed(left)` is the speed
 to slow into a stop `left` on; `Stop()` stands her still at once (a teleport, a seat). Only the

@@ -135,6 +135,7 @@ namespace Astra.Unity
                 // Constant for the component's life: assigned once (M5), not a new delegate every
                 // RunFrame.
                 frame.HoldImpl = follow.Hold;
+                frame.HaltImpl = follow.Halt;
                 follow.Note = m => log.LogInfo("follow: " + m);
                 if (!string.IsNullOrEmpty(settings.Toggle.Value))
                 {
@@ -429,6 +430,13 @@ namespace Astra.Unity
             if (jumped) velocity = Vector3.zero;
             else if (!switched) velocity = Vector3.Lerp(velocity, moved / dt, 1 - Mathf.Exp(-dt * 12));
             if (!Finite(velocity)) velocity = Vector3.zero;
+            // ...and her stride, unsmoothed, for a brain that takes her over walking (Gait.Moving): this frame's
+            // own move and the frame before's; none across a cut or a carrier taken, left or switched.
+            int now = Time.frameCount;
+            her.strideBefore = her.strideFrame == now - 1 ? her.strideLast : Vector3.zero;
+            her.strideLast = jumped || switched || !Finite(moved) ? Vector3.zero : moved / dt;
+            her.strideFrame = now;
+            her.strideAt = Time.realtimeSinceStartup;
             cutOwed |= jumped || switched;
             carrierId = id;
             if (carrier != null)

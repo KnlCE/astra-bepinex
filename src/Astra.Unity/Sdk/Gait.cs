@@ -42,6 +42,26 @@ namespace Astra.Sdk
         public static Gait Standing(Vector3 facing) =>
             new Gait { Heading = Mathf.Atan2(facing.z, facing.x) };
 
+        /// <summary>
+        /// A gait in the stride she is in now, whoever walked her the frames before (the stock follower,
+        /// another walk of the brain's): headed the way she went, as fast. Start a walk here, not
+        /// <see cref="Standing"/>, when the brain takes her over from another: she carries on in her stride
+        /// instead of stopping dead and setting off from nothing (R.E.P.O.: a walk back handed to the stock
+        /// follower at 3 units/s). The foundation measures her own moves (on a <see cref="Her.Carrier"/>, on
+        /// it); she stands after a cut, a placement (a frame's jump the frame before did not make), and a
+        /// menu, a pause or a load (a move over 0.25 s or 3 frames old), and the stride is never faster
+        /// than 1.25 × <see cref="FollowSettings.MaxSpeed"/>.
+        /// </summary>
+        public static Gait Moving(FrameContext f)
+        {
+            var her = f.Her;
+            return GaitLaw.Taken(her.strideLast.x, her.strideLast.z, her.strideBefore.x, her.strideBefore.z,
+                f.Follow.MaxSpeed, Time.frameCount - her.strideFrame, Time.realtimeSinceStartup - her.strideAt,
+                out float heading, out float speed)
+                ? new Gait { Heading = heading, Speed = speed }
+                : Standing(her.Facing);
+        }
+
         /// <summary>The way she is going, horizontal, of length 1.</summary>
         public Vector3 Direction => new Vector3(Mathf.Cos(Heading), 0, Mathf.Sin(Heading));
 

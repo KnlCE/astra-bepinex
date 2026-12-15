@@ -129,7 +129,7 @@ namespace Astra.Unity
             if (dt <= 0 || f.Player == null) return;
             // Skipped for a frame or more (an integration's brain had her — a climb, a leap)? What
             // it remembers is stale: the player's "speed" would be a whole climb in one frame.
-            if (Time.frameCount != lastFrame + 1) Reseed();
+            if (Time.frameCount != lastFrame + 1) Reseed(f);
             lastFrame = Time.frameCount;
             var her = f.Her;
             // On a moving floor her steps say nothing of being held up (Headway.On).
@@ -223,11 +223,11 @@ namespace Astra.Unity
             bool goingAway = walking > WalkingFor && Vector3.Dot(moving, flatToPlayer) > 0;
             bool runsOff = goingAway && paceVel.magnitude > RunOff;
             float leash = Mathf.Max(s.FollowStart, s.RoamRadius + 1f);
-            if (mode != Mode.Follow && (runsOff || flat > (goingAway ? s.FollowStart : leash))) StartFollow(s);
+            if (mode != Mode.Follow && (runsOff || flat > (goingAway ? s.FollowStart : leash))) StartFollow(s, "you went off");
             // Standing near you only through a wall (the way round past where she would set off): she comes
             // round, rather than wait there until you walk off (R.E.P.O.).
             else if (mode == Mode.Idle && paths.FartherRound(f, her.Position, target, flat, s.FollowStart, dt, Verbose ? Note : null))
-                StartFollow(s);
+                StartFollow(s, "you went off");
 
             var want = Vector3.zero;
             switch (mode)
@@ -267,7 +267,10 @@ namespace Astra.Unity
             // never started: 7 of 60).
             float wantFlat = new Vector3(want.x, 0, want.z).magnitude;
             if (gait.Speed < 0.05f && wantFlat <= SetOff) gait.Heading = Mathf.Atan2(her.Facing.z, her.Facing.x);
-            gait.Step(want, dt);
+            // Standing about with her stride still on (arrived, a stroll over, taken over walking away): she stops as
+            // a person does (GaitLaw.Halt), not on the tail of a stop that creeps on for seconds, her feet sliding.
+            if (mode == Mode.Idle && gait.Speed > 0) GaitLaw.Halt(ref gait.Speed, ref gait.Change, dt);
+            else gait.Step(want, dt);
             var horizontal = gait.Velocity;
             var moved = Slide(f, horizontal * dt);
             // How far her step got her: after the colliders, before what she gives up on purpose below.
@@ -339,9 +342,9 @@ namespace Astra.Unity
             }
         }
 
-        void StartFollow(FollowSettings s)
+        void StartFollow(FollowSettings s, string why)
         {
-            if (Verbose) Note?.Invoke($"follow: you went off ({mode})");
+            if (Verbose) Note?.Invoke($"follow: {why} ({mode})");
             mode = Mode.Follow;
             // A stroll's way (and its no-way, and how held up she was on it) is not the way to you: asked
             // afresh this frame.
@@ -661,24 +664,77 @@ namespace Astra.Unity
             doneLeft = PuffDone;
         }
 
+        // The frame she last waited by Hold or Halt, whether that was a halt, and whether she is turning to what
+        // she waits facing.
+        int heldFrame = -10;
+        bool halting, holdTurning;
+
         /// <summary><see cref="FrameContext.Hold"/>: stay put, obey gravity, turn toward a point.</summary>
-        public void Hold(FrameContext f, Vector3 lookAt)
+        public void Hold(FrameContext f, Vector3 lookAt) => Wait(f, lookAt, halt: false);
+
+        /// <summary><see cref="FrameContext.Halt"/>: as Hold, once she has come to a halt in her stride.</summary>
+        public void Halt(FrameContext f, Vector3 lookAt) => Wait(f, lookAt, halt: true);
+
+        void Wait(FrameContext f, Vector3 lookAt, bool halt)
         {
             float dt = Mathf.Min(f.DeltaTime, 0.1f);
             if (dt <= 0 || !f.Her.Placed) return;
+            var her = f.Her;
+            int frame = Time.frameCount;
             // Not a Step: the next Step sees the gap and reseeds what it knows of the player.
-            vel.x = vel.z = 0;
-            gait.Stop();
+            if (!halt) gait.Stop();
+            // Halting: her own gait the frame after she walked by it or halted by it, else the stride the frames
+            // before left her in, whoever walked her.
+            else if (frame != lastFrame + 1 && !(halting && frame == heldFrame + 1)) gait = Gait.Moving(f);
+            halting = halt;
+            heldFrame = frame;
             mode = Mode.Idle;
-            feet.Step(f, f.Her.Position);
-            var face = lookAt - f.Her.Position;
+            var moved = Vector3.zero;
+            if (gait.Speed > 0)
+            {
+                // A person stopping: her gait's brake, at once and kept (GaitLaw.Halt), heading kept.
+                GaitLaw.Halt(ref gait.Speed, ref gait.Change, dt);
+                var step = gait.Velocity * dt;
+                moved = Slide(f, step);
+                // Never into your personal space...
+                if (f.Player is PlayerInfo p)
+                {
+                    var toYou = new Vector3(p.Feet.x - her.Position.x, 0, p.Feet.z - her.Position.z);
+                    float flat = toYou.magnitude;
+                    float nearer = flat > 1e-3f ? Vector3.Dot(new Vector3(moved.x, 0, moved.z), toYou / flat) : 0;
+                    if (flat < f.Follow.KeepDistance && nearer > 0) moved -= toYou / flat * nearer;
+                }
+                // ...and never off the ground she stands on (a stair's edge, a drop, a grating's rim): the footing
+                // check her strolls are picked by. Where it ends she stops, there.
+                if (moved.sqrMagnitude > 1e-8f && !WalkableTo(f, feet, her.Position, her.Position + moved))
+                {
+                    moved = Vector3.zero;
+                    gait.Stop();
+                }
+                // Up against a wall her stride is the wall's.
+                Headway.Lean(ref gait.Speed, ref gait.Change, step.magnitude, new Vector3(moved.x, 0, moved.z).magnitude, dt);
+                her.Position += moved;
+            }
+            vel = new Vector3(moved.x / dt, 0, moved.z / dt);
+            feet.Step(f, her.Position);
+            // Still halting, she looks the way she goes; standing, she turns to what she waits facing once it is
+            // over 20° off, and all the way round: stopping at 20° had her turn again at its every step.
+            var face = lookAt - her.Position;
             face.y = 0;
-            if (face.sqrMagnitude > 1e-4f && Vector3.Angle(f.Her.Facing, face) > 20f)
-                f.Her.Facing = Vector3.RotateTowards(f.Her.Facing, face.normalized, 4.7f * dt, 0f);
+            if (gait.Speed > 0.3f || face.sqrMagnitude <= 1e-4f) holdTurning = false;
+            else
+            {
+                float off = Vector3.Angle(her.Facing, face);
+                if (!holdTurning && off > 20f) holdTurning = true;
+                else if (holdTurning && off < 3f) holdTurning = false;
+            }
+            if (holdTurning) her.Facing = Vector3.RotateTowards(her.Facing, face.normalized, 4.7f * dt, 0f);
         }
 
-        void Reseed()
+        void Reseed(FrameContext f)
         {
+            // Halting the frame before (FrameContext.Halt), her own gait is her stride.
+            bool halted = halting && Time.frameCount == heldFrame + 1;
             havePlayer = false;
             paths.Reset();
             detour.Reset(); // ...and so is a step aside: another brain had her
@@ -688,11 +744,20 @@ namespace Astra.Unity
             feet.Reset();
             // ...and so is how held up she was: another brain's frames are no part of her walk.
             headway.Reset();
-            vel.x = vel.z = 0;
-            gait.Stop();
+            // Her stride is not: she carries on in the one the frames before left her in, whoever walked her
+            // (Gait.Moving; standing after a cut, a placement or a gap). A dead stop here stopped her from 3 units/s
+            // and set her off again from nothing (R.E.P.O.: a walk back handed over 3.5 m from you).
+            if (!halted) gait = Gait.Moving(f);
+            vel = gait.Velocity;
+            // Taken over walking your way, she goes on with you: slowing in her stride into where she stops by you,
+            // or walking on beside you. Walking away (she led you, went for something), she halts in her stride
+            // where she is: standing, she wants to go nowhere, and her gait brakes.
+            var toYou = f.Player.Value.Feet - f.Her.Position;
+            bool yourWay = toYou.x * gait.Direction.x + toYou.z * gait.Direction.z > 0;
+            if (gait.Speed > Walking && yourWay) StartFollow(f.Follow, $"taken over walking your way at {gait.Speed:0.0}");
             // Standing already, she keeps her countdown to a stroll: a brain that takes a frame now
             // and then must not keep her from ever roaming.
-            if (mode != Mode.Idle) BeginIdle(lookAround: false);
+            else if (mode != Mode.Idle) BeginIdle(lookAround: false);
         }
 
         /// <summary>Shared with <see cref="DefaultPlayer"/>: an object's forward, flattened (zero

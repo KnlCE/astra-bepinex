@@ -98,4 +98,119 @@ public class GaitLawTests
         Assert.Equal(Math.Sqrt(6), GaitLaw.ArriveSpeed(0, 2), 4);
         Assert.Equal(0f, GaitLaw.ArriveSpeed(1, 0.5f)); // 0.6 s of her lag covers the 0.5 left
     }
+
+    // Taken over: the stride a brain takes her in from another (she stopped dead and set off again).
+    static bool Take(float lx, float lz, float bx, float bz, out float heading, out float speed,
+        float top = 7, int frames = 1, float seconds = 1f / 60) =>
+        GaitLaw.Taken(lx, lz, bx, bz, top, frames, seconds, out heading, out speed);
+
+    [Fact]
+    public void A_steady_walk_is_taken_over_as_it_goes()
+    {
+        Assert.True(Take(0, 3, 0, 3.05f, out float heading, out float speed));
+        Assert.Equal(3f, speed, 4);
+        Assert.Equal(Math.PI / 2, heading, 4);
+    }
+
+    [Fact]
+    public void A_placement_in_one_frame_is_no_stride()
+    {
+        // A jump of 0.3 m in a frame (18 units/s) after a walk at 3: the walk's speed, never the jump's.
+        Assert.True(Take(18, 0, 3, 0, out _, out float speed));
+        Assert.Equal(3f, speed, 4);
+        // ...and from standing: she stands.
+        Assert.False(Take(18, 0, 0, 0, out _, out speed));
+        Assert.Equal(0f, speed);
+    }
+
+    [Fact]
+    public void Two_frames_that_part_are_no_stride()
+    {
+        Assert.False(Take(0, 3, 3, 0, out _, out _));             // a right angle between frames
+        Assert.False(Take(-3, 0, 3, 0, out _, out _));            // straight back
+        Assert.True(Take(3, 2.5f, 3, 0, out _, out _));           // 40°: a turn in her arc
+    }
+
+    [Fact]
+    public void After_a_long_gap_she_stands()
+    {
+        // A menu, a pause, a load: the last move is old, whatever it was.
+        Assert.False(Take(0, 3, 0, 3, out _, out _, frames: 4));
+        Assert.False(Take(0, 3, 0, 3, out _, out _, seconds: 0.3f));
+        Assert.False(Take(0, 3, 0, 3, out _, out _, frames: 0));
+        Assert.False(Take(0, 3, 0, 3, out _, out _, seconds: float.NaN));
+        Assert.True(Take(0, 3, 0, 3, out _, out _, frames: 3, seconds: 0.2f));
+    }
+
+    [Fact]
+    public void A_stride_taken_over_is_never_past_her_top_nor_anything_but_a_number()
+    {
+        Assert.True(Take(12, 0, 12, 0, out _, out float speed, top: 7));
+        Assert.Equal(GaitLaw.TakeTop * 7, speed, 4);
+        Assert.False(Take(float.NaN, 0, 3, 0, out _, out speed));
+        Assert.False(Take(float.PositiveInfinity, 0, 3, 0, out _, out speed));
+        Assert.False(Take(3, 0, 3, 0, out _, out speed, top: 0));
+        Assert.False(Take(0.01f, 0, 0.01f, 0, out _, out speed)); // standing, give or take a jitter
+        Assert.Equal(0f, speed);
+    }
+
+    // A halt from a speed (and a starting change): how far she went, how long it took, the hardest brake.
+    static (float went, float took, float hardest, float fastest) Halt(float speed, float change = 0)
+    {
+        float went = 0, hardest = 0, fastest = speed;
+        int frames = 0;
+        while (speed > 0 && frames < 600)
+        {
+            float was = speed;
+            GaitLaw.Halt(ref speed, ref change, Dt);
+            Assert.True(speed >= 0);
+            hardest = Math.Max(hardest, (was - speed) / Dt);
+            fastest = Math.Max(fastest, speed);
+            went += speed * Dt;
+            frames++;
+        }
+        return (went, frames * Dt, hardest, fastest);
+    }
+
+    [Fact]
+    public void A_halt_is_a_person_stopping_not_a_dead_stop_nor_a_slide()
+    {
+        // From a jog taken over at 3: a step or three, under a second.
+        Assert.True(Take(0, 3, 0, 3, out _, out float speed));
+        var jog = Halt(speed);
+        Assert.InRange(jog.went, 0.9f, 1.8f);
+        Assert.InRange(jog.took, 0.5f, 1.1f);
+        // From a walk: about a step.
+        var walk = Halt(1.4f);
+        Assert.InRange(walk.went, 0.2f, 0.6f);
+        Assert.InRange(walk.took, 0.25f, 0.7f);
+        // Never harder than her gait's brake (a dead stop is infinitely hard)...
+        Assert.True(jog.hardest <= GaitLaw.Brake + 1e-3f, $"braked at {jog.hardest}");
+        // ...and Step wanting to stand slid on for twice as far.
+        var slide = new Walker { Speed = 3 };
+        float slid = 0;
+        for (int i = 0; i < 600 && slide.Speed > 0; i++)
+        {
+            slide.Step(0, 0);
+            slid += slide.Speed * Dt;
+        }
+        Assert.True(slid > 1.4f * jog.went, $"halt {jog.went}, step's stop {slid}");
+    }
+
+    [Fact]
+    public void A_halt_never_pushes_her_on_and_ends_standing()
+    {
+        // Taken over while speeding up: the push is dropped at once, she only slows.
+        var h = Halt(2, change: 3);
+        Assert.Equal(2f, h.fastest);
+        // The brake comes in (no jolt in her first frame), as her stop in Step does.
+        float speed = 2, change = 0;
+        GaitLaw.Halt(ref speed, ref change, Dt);
+        Assert.True(2 - speed < 0.5f * GaitLaw.Brake * Dt, $"first frame braked at {(2 - speed) / Dt}");
+        speed = float.NaN;
+        change = 0;
+        GaitLaw.Halt(ref speed, ref change, Dt);
+        Assert.Equal(0f, speed);
+        Assert.Equal(0f, change);
+    }
 }

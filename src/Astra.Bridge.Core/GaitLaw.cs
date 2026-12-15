@@ -79,6 +79,69 @@ namespace Astra.Bridge
         internal static float ArriveSpeed(float speed, float left) =>
             (float)Math.Sqrt(2 * Arrive * Math.Max(0, left - speed * SpeedTau));
 
+        /// <summary>
+        /// One step of a HALT (<c>Astra.Sdk.FrameContext.Halt</c>): her <paramref name="speed"/> comes down at
+        /// Brake, that brake coming in at JerkDown (<paramref name="change"/>, never a push on), her heading
+        /// kept, to a stand: about 0.4 units in half a second from a walk at 1.4, 1.4 units in 0.8 s from 3.
+        /// Not Step wanting to stand: below Brake × SpeedTau its stop is a tail that creeps on — 2.2 units in
+        /// 3 s from 3 units/s, a slide, not a person stopping.
+        /// </summary>
+        internal static void Halt(ref float speed, ref float change, float dt)
+        {
+            if (change > 0) change = 0;
+            change += Clamp(-Brake - change, -JerkDown * dt, 0);
+            speed += change * dt;
+            if (!(speed >= StopSnap))
+            {
+                speed = 0;
+                change = 0;
+            }
+        }
+
+        /// <summary>A stride taken over goes no faster than this many times her top speed (the stock
+        /// follower's own ceiling, a little over MaxSpeed after a fast player).</summary>
+        internal const float TakeTop = 1.25f;
+        /// <summary>The two frames' moves of a stride agree within this, radians (45°): a frame that went
+        /// another way than the one before was a placement, not a step.</summary>
+        internal const float TakeAgree = (float)(Math.PI / 4);
+        /// <summary>A stride is taken over only from a move this many frames and this many real seconds old
+        /// at most: after a menu, a pause or a load, she stands.</summary>
+        internal const int TakeWithinFrames = 3;
+        internal const float TakeWithinSeconds = 0.25f;
+        /// <summary>Slower than this (units/s), there is no stride to take over: she stands.</summary>
+        internal const float TakeFrom = 0.05f;
+
+        /// <summary>
+        /// The stride a brain takes her over in from another (<c>Astra.Sdk.Gait.Moving</c>): her own moves of
+        /// the last frame measured (<paramref name="lastX"/>, <paramref name="lastZ"/>, units/s) and of the
+        /// frame before it (<paramref name="beforeX"/>, <paramref name="beforeZ"/>; zero when that frame was
+        /// not measured or was a cut). True with her <paramref name="heading"/> and <paramref name="speed"/>
+        /// when the two agree within TakeAgree: the slower of them, at most TakeTop × <paramref name="top"/>,
+        /// headed the way the last one went. False (she stands) when either is under TakeFrom, the two
+        /// part, or the last move is older than TakeWithinFrames frames
+        /// (<paramref name="framesSince"/>: 1 is the frame just gone) or TakeWithinSeconds real seconds
+        /// (<paramref name="secondsSince"/>). Why: whoever walked her, the brain after it started her from
+        /// standing — she stopped dead from 3 units/s and set off again from nothing (R.E.P.O.: a walk
+        /// back handed to the stock follower, every time). A placement is one frame's jump, a stride goes
+        /// on: the slower of two frames is never a jump's speed.
+        /// </summary>
+        internal static bool Taken(float lastX, float lastZ, float beforeX, float beforeZ, float top,
+            int framesSince, float secondsSince, out float heading, out float speed)
+        {
+            heading = speed = 0;
+            if (framesSince < 1 || framesSince > TakeWithinFrames || !(secondsSince >= 0 && secondsSince <= TakeWithinSeconds)) return false;
+            float last = (float)Math.Sqrt(lastX * lastX + lastZ * lastZ);
+            float before = (float)Math.Sqrt(beforeX * beforeX + beforeZ * beforeZ);
+            // NaN fails every comparison below: no stride.
+            if (!(last >= TakeFrom) || !(before >= TakeFrom) || !(top > 0)
+                || float.IsInfinity(last) || float.IsInfinity(before) || float.IsInfinity(top)) return false;
+            float cos = (lastX * beforeX + lastZ * beforeZ) / (last * before);
+            if (!(cos >= (float)Math.Cos(TakeAgree))) return false;
+            heading = (float)Math.Atan2(lastZ, lastX);
+            speed = Math.Min(Math.Min(last, before), TakeTop * top);
+            return true;
+        }
+
         /// <summary>An angle brought into (−π, π]: the shorter way round.</summary>
         internal static float Wrap(float a)
         {

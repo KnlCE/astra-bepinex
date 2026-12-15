@@ -326,6 +326,13 @@ namespace Astra.Sdk
 
         internal bool cut;
 
+        // Her own moves (units/s; on a carrier, on it) of the last frame measured and of the frame before it
+        // (zero when that one was not measured), and that last frame and its real time: what
+        // Gait.Moving takes her stride from. The driver measures them after every brain's frame.
+        internal Vector3 strideLast, strideBefore;
+        internal int strideFrame = -10;
+        internal float strideAt;
+
         /// <summary>Her next placement is no motion: she was put somewhere at once (a puff, a seat out of
         /// sight). Her hair and clothes keep their shape instead of swinging from the jump. The stock
         /// follower's teleport and <see cref="Footing.Put"/> say it themselves; a jump of over 3 m in a
@@ -452,12 +459,24 @@ namespace Astra.Sdk
         /// <summary>
         /// Keep her where she stands for this frame, but obey gravity: on the ground she stays on it,
         /// with nothing under her she falls (and is <see cref="Her.Airborne"/>). Turns her toward
-        /// <paramref name="lookAt"/>. For a brain that wants her to WAIT (the player is climbing, in a
-        /// cutscene…) without the follower walking her off.
+        /// <paramref name="lookAt"/> once it is over 20° off, all the way round. For a brain that wants her to
+        /// WAIT (the player is climbing, in a cutscene…) without the follower walking her off, or to stand
+        /// on a spot exactly (at a thing she takes, at a handle). Walking, she stops dead: to stop as a
+        /// person does, <see cref="Halt"/>.
         /// </summary>
         public void Hold(Vector3 lookAt) => HoldImpl?.Invoke(this, lookAt);
 
-        internal Action<FrameContext, Vector3> HoldImpl;
+        /// <summary>
+        /// As <see cref="Hold"/>, but first she comes to a halt in the stride she is in
+        /// (<see cref="Gait.Moving"/>), as a person stops: her gait's brake, about 0.4 units in half a second
+        /// from a walk, 1.4 in 0.8 s from a jog at 3 — along the game's colliders, never off the ground she stands on (a stair's edge, a drop), never
+        /// into the player's personal space (<see cref="FollowSettings.KeepDistance"/>). Then she holds. For a
+        /// brain that walked her up to the player or a spot, an order to wait, a walk handed over to a wait:
+        /// Hold there stopped her dead from 3 units/s (R.E.P.O.). Standing, it is Hold.
+        /// </summary>
+        public void Halt(Vector3 lookAt) => HaltImpl?.Invoke(this, lookAt);
+
+        internal Action<FrameContext, Vector3> HoldImpl, HaltImpl;
     }
 
     /// <summary>The follow settings in effect this frame.</summary>
