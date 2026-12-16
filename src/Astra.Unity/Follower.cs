@@ -280,9 +280,22 @@ namespace Astra.Unity
             // (GaitLaw.HaltBefore): she slowed late, toward where she meant to stand, and reached it still walking.
             // Not while you walk (she keeps beside you, and would stop and go) nor on a stroll (its way keeps clear
             // of you).
-            float closing = Vector3.Dot(gait.Velocity, towardYou);
-            float room = personal - s.KeepDistance;
-            if (bracing && (gait.Speed <= 0 || closing <= 0.05f || mode == Mode.Roam)) bracing = false;
+            // Along her line (GaitLaw.Ahead): passing you by outside it, she does not brake for it. Round a wall,
+            // as near as the way's length, toward you.
+            float closing, room;
+            if (mode == Mode.Follow && paths.Bent)
+            {
+                closing = Vector3.Dot(gait.Velocity, towardYou);
+                room = personal - s.KeepDistance;
+            }
+            else
+            {
+                var v = gait.Velocity;
+                GaitLaw.Ahead(-flatToPlayer.x, -flatToPlayer.z, v.x, v.z, s.KeepDistance, out closing, out room);
+            }
+            // No longer nearing you: barely, and with little of her speed (at the end of a halt toward you all of
+            // her speed is toward you, and it was let go at 0.05 units/s, to start again).
+            if (bracing && (gait.Speed <= 0 || (closing <= 0.05f && closing < 0.5f * gait.Speed) || mode == Mode.Roam)) bracing = false;
             if (!bracing && mode != Mode.Roam && pace < Walking && GaitLaw.HaltBefore(gait.Speed, gait.Change, closing, room, dt))
             {
                 bracing = true;
@@ -559,8 +572,9 @@ namespace Astra.Unity
         const int StrollAsks = 4;
         readonly System.Collections.Generic.List<Vector3> strollLegs = new System.Collections.Generic.List<Vector3>();
 
-        /// <summary>The nearest body the physics moves her capsule meets walking <paramref name="legs"/> (corners,
-        /// from her): walls and floors are the path's and the checks' before; such a body is in no path map.</summary>
+        /// <summary>Whether a stroll's way, <paramref name="legs"/> (corners, from her), keeps out of your personal
+        /// space (<see cref="StandLaw.StrollKeepsClear"/>): <paramref name="startApart"/>, how far off you she sets
+        /// off.</summary>
         static bool StrollKeepsClear(System.Collections.Generic.List<Vector3> legs, Vector3 you, float startApart, float keep)
         {
             for (int i = 1; i < legs.Count; i++)
@@ -569,6 +583,8 @@ namespace Astra.Unity
             return true;
         }
 
+        /// <summary>The nearest body the physics moves her capsule meets walking <paramref name="legs"/> (corners,
+        /// from her): walls and floors are the path's and the checks' before; such a body is in no path map.</summary>
         static bool MovingOnTheWay(FrameContext f, System.Collections.Generic.List<Vector3> legs, out RaycastHit hit)
         {
             hit = default;
@@ -749,8 +765,13 @@ namespace Astra.Unity
                     flat = toYou.magnitude;
                     if (flat > 1e-3f) toYou /= flat;
                 }
-                float closing = Vector3.Dot(gait.Velocity, toYou);
-                GaitLaw.HaltShort(ref gait.Speed, ref gait.Change, Mathf.Max(0, closing), flat - f.Follow.KeepDistance, dt);
+                float closing = 0, room = flat - f.Follow.KeepDistance;
+                if (f.Player is PlayerInfo)
+                {
+                    var v = gait.Velocity;
+                    GaitLaw.Ahead(-toYou.x * flat, -toYou.z * flat, v.x, v.z, f.Follow.KeepDistance, out closing, out room);
+                }
+                GaitLaw.HaltShort(ref gait.Speed, ref gait.Change, Mathf.Max(0, closing), room, dt);
                 var step = gait.Velocity * dt;
                 moved = Slide(f, step);
                 // Never more than a little into your personal space...

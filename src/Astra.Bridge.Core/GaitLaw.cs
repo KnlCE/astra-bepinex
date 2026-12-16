@@ -170,8 +170,38 @@ namespace Astra.Bridge
         }
 
         /// <summary>
+        /// What of her way goes toward a person's personal space (<paramref name="keep"/> round them): she is
+        /// (<paramref name="dx"/>, <paramref name="dz"/>) from them, going (<paramref name="vx"/>, <paramref name="vz"/>).
+        /// Her line going into it: <paramref name="closing"/> is her whole speed and <paramref name="room"/> how far
+        /// along it before it does (no less than straight to its edge). Inside it already: the part of her speed
+        /// toward them, and how far in she is (negative). Her line passing by outside it, or going away: closing 0,
+        /// room straight to its edge. Why: taken as the part of her speed toward them, running past a person who
+        /// stood she braked for a space her line never went into, and once past them went on again.
+        /// </summary>
+        internal static void Ahead(float dx, float dz, float vx, float vz, float keep, out float closing, out float room)
+        {
+            float d = (float)Math.Sqrt(dx * dx + dz * dz);
+            float speed = (float)Math.Sqrt(vx * vx + vz * vz);
+            room = d - keep;
+            closing = 0;
+            if (!(speed > 1e-4f) || !(d > 1e-4f) || float.IsInfinity(d) || float.IsInfinity(speed)) return;
+            // How far along her line its nearest point to them is.
+            float along = -(dx * vx + dz * vz) / speed;
+            if (!(along > 0)) return;
+            if (room <= 0)
+            {
+                closing = speed * along / d;
+                return;
+            }
+            float miss2 = d * d - along * along, keep2 = keep * keep;
+            if (!(miss2 < keep2)) return;
+            closing = speed;
+            room = along - (float)Math.Sqrt(keep2 - miss2);
+        }
+
+        /// <summary>
         /// Nearing a person (<paramref name="closing"/>: the part of her <paramref name="speed"/> toward them,
-        /// units/s) <paramref name="room"/> units outside their personal space: true when her halt has to begin
+        /// units/s; <see cref="Ahead"/>) <paramref name="room"/> units outside their personal space: true when her halt has to begin
         /// now for her to stand at its edge — a halt from 3 units/s takes 1.4 units. Why: she came on toward
         /// the player as if to where she meant to stand, 2.3 to 3.4 units off, slowing late; when that place was
         /// near him she reached his personal space still walking, and was stopped dead there.

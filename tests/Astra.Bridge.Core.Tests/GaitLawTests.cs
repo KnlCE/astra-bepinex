@@ -360,4 +360,97 @@ public class GaitLawTests
         Assert.False(GaitLaw.HaltBefore(3, 0, 0, 0.1f, Dt));
         Assert.False(GaitLaw.HaltBefore(3, 0, float.NaN, 0.1f, Dt));
     }
+
+    /// <summary>
+    /// She runs at <paramref name="speed"/> along a line that passes <paramref name="miss"/> units from a person
+    /// who stands, from <paramref name="start"/> units before its nearest point, and halts as the follower does:
+    /// she braces when HaltBefore says so and keeps to it until she stands or no longer nears them, else runs
+    /// on at her speed. <paramref name="line"/> false: what she nears taken as the part of her speed toward them
+    /// (as it was). How many times she braced, whether a brace ended with her still going (she braked and went
+    /// on), the nearest she came, where she stands (her distance when she stopped, or -1), a step taken off.
+    /// </summary>
+    static (int braced, bool wentOn, float nearest, float stands, float hardest, float cut) Pass(
+        float start, float miss, float speed, float keep, bool line = true)
+    {
+        float x = -start, z = miss, change = 0, hardest = 0, cut = 0, nearest = float.MaxValue;
+        bool bracing = false, wentOn = false;
+        int braced = 0;
+        for (int frame = 0; frame < 1200 && speed > 0 && x < start; frame++)
+        {
+            float d = (float)Math.Sqrt(x * x + z * z), closing, room;
+            if (line) GaitLaw.Ahead(x, z, speed, 0, keep, out closing, out room);
+            else
+            {
+                closing = speed * -x / d;
+                room = d - keep;
+            }
+            if (bracing && closing <= 0.05f && closing < 0.5f * speed)
+            {
+                bracing = false;
+                wentOn = true;
+            }
+            if (!bracing && GaitLaw.HaltBefore(speed, change, closing, room, Dt))
+            {
+                bracing = true;
+                braced++;
+            }
+            float before = speed;
+            if (bracing) GaitLaw.HaltShort(ref speed, ref change, Math.Max(0, closing), room, Dt);
+            else change = 0;
+            if (d < keep - GaitLaw.SpaceGive && -x > 0 && speed > 0)
+            {
+                cut = Math.Max(cut, speed);
+                speed = 0;
+            }
+            if (speed > 0) hardest = Math.Max(hardest, (before - speed) / Dt);
+            x += speed * Dt;
+            nearest = Math.Min(nearest, (float)Math.Sqrt(x * x + z * z));
+        }
+        return (braced, wentOn, nearest, speed > 0 ? -1 : (float)Math.Sqrt(x * x + z * z), hardest, cut);
+    }
+
+    [Fact]
+    public void Running_past_you_at_a_slant_she_brakes_only_when_her_line_goes_into_your_personal_space()
+    {
+        const float keep = 1.6f;
+        int wentOnBefore = 0, played = 0;
+        foreach (float speed in new[] { 1.5f, 2.2f, 3f, 3.5f, 4f })
+        foreach (float start in new[] { 4f, 6f, 10f })
+        {
+            // Her line passes by outside it (she walked beside you, you stopped): no brake, she runs on.
+            foreach (float miss in new[] { keep + 0.05f, 2f, 2.5f })
+            {
+                played++;
+                var a = Pass(start, miss, speed, keep);
+                Assert.True(a.braced == 0, $"from {speed} at {start}, {miss} by: braced {a.braced}");
+                Assert.True(a.cut == 0 && a.stands < 0, $"from {speed} at {start}, {miss} by: stopped");
+                if (Pass(start, miss, speed, keep, line: false).wentOn) wentOnBefore++;
+            }
+            // Her line goes into it: she halts once, to stand at its edge, and does not go on.
+            foreach (float miss in new[] { 0.4f, 0.9f, 1.3f })
+            {
+                if (start < GaitLaw.HaltDistance(speed, 0) + keep + 0.05f) continue;
+                played++;
+                var a = Pass(start, miss, speed, keep);
+                Assert.True(a.braced == 1 && !a.wentOn, $"from {speed} at {start}, {miss} by: braced {a.braced}, went on {a.wentOn}");
+                Assert.True(a.cut == 0, $"from {speed} at {start}, {miss} by: a step taken off at {a.cut}");
+                Assert.InRange(a.stands, keep - 0.05f, keep + 0.2f);
+                Assert.True(a.hardest <= GaitLaw.Brake + 1e-3f, $"from {speed} at {start}, {miss} by: braked at {a.hardest}");
+            }
+        }
+        // As it was: running past you she braked for it, and once by you went on.
+        TestContext.Current.TestOutputHelper?.WriteLine($"{played} passes; braked and went on before: {wentOnBefore}");
+        Assert.True(wentOnBefore >= 10, $"braked and went on before: {wentOnBefore}");
+        // Head on it is as before: her whole speed, straight to its edge.
+        GaitLaw.Ahead(-5, 0, 3, 0, keep, out float c, out float r);
+        Assert.Equal(3f, c, 4);
+        Assert.Equal(5 - keep, r, 4);
+        // Inside it, the part toward you; going away, nothing.
+        GaitLaw.Ahead(-1, 0.5f, 2, 0, keep, out c, out r);
+        Assert.True(c > 0 && c < 2 && r < 0);
+        GaitLaw.Ahead(-5, 0, -3, 0, keep, out c, out _);
+        Assert.Equal(0f, c);
+        GaitLaw.Ahead(float.NaN, 0, 3, 0, keep, out c, out _);
+        Assert.Equal(0f, c);
+    }
 }
