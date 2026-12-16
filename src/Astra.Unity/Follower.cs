@@ -248,6 +248,7 @@ namespace Astra.Unity
                     want = FollowVelocity(f, s, target, pace, flatToPlayer, flat, her.Position, dt, out var aim);
                     // Round walls and through doors when the way there is bent (a path hint).
                     want = paths.Steer(f, her.Position, aim, want, gait.Speed, dt, Verbose ? Note : null);
+                    want = Nearing(want, flatToPlayer, flat, her.Position, s.KeepDistance);
                     break;
                 case Mode.Roam:
                     want = RoamVelocity(her, dt);
@@ -390,6 +391,32 @@ namespace Astra.Unity
             paths.Reset();
             headway.Reset();
             PickTrip(s);
+        }
+
+        /// <summary>
+        /// Her <paramref name="want"/> nearing you along her line no faster than she can stop short of your personal
+        /// space should you stand (GaitLaw.NearingTop: what a halt seen a sample of your pace late stops her from;
+        /// catching you up, she comes up to that room and walks on at your pace). Beside you her line goes by and
+        /// nothing changes; in your personal space already, what heads toward you is taken off below. Round a wall,
+        /// as her brace: toward you, as near as the way's length. Why: R.E.P.O., 3.2 units/s 2.3 behind you at a
+        /// walk; you stood, and she stopped from 3.2 in half a second, 0.4 into your personal space.
+        /// </summary>
+        Vector3 Nearing(Vector3 want, Vector3 flatToPlayer, float flat, Vector3 at, float keep)
+        {
+            var flatWant = new Vector3(want.x, 0, want.z);
+            float speed = flatWant.magnitude;
+            if (!(speed > 1e-4f)) return want;
+            float closing, room;
+            if (paths.Bent)
+            {
+                closing = Vector3.Dot(flatWant, flatToPlayer / Mathf.Max(flat, 1e-3f));
+                room = Mathf.Max(flat, paths.Remaining(at)) - keep;
+            }
+            else GaitLaw.Ahead(-flatToPlayer.x, -flatToPlayer.z, want.x, want.z, keep, out closing, out room);
+            if (!(closing > 0) || !(room > 0)) return want;
+            float yours = Mathf.Max(0, Vector3.Dot(paceVel, flatWant) / speed);
+            float most = GaitLaw.NearingTop(room, yours, gait.Speed, SampleEvery);
+            return closing > most ? want * (most / closing) : want;
         }
 
         /// <summary>A new place beside you: 50° (a little ahead) to 105° (a little behind) off your

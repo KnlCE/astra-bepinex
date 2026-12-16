@@ -229,6 +229,43 @@ namespace Astra.Bridge
             closing > 0 && speed > 0 && HaltDistance(speed, change) * (closing / speed) + closing * dt >= room;
 
         /// <summary>
+        /// The fastest she nears a person along her line (<see cref="Ahead"/>) <paramref name="room"/> units outside
+        /// their personal space, at <paramref name="speed"/> now: should they stand, she sees it
+        /// <paramref name="react"/> seconds on and a halt (<see cref="HaltDistance"/>, the halt <see cref="HaltShort"/>
+        /// begins with) stands her at its edge; and catching them up as they go her way at <paramref name="yours"/>,
+        /// what she has over their pace she gives up as she arrives anywhere (<see cref="ArriveSpeed"/>) by the room
+        /// she needs at their pace — she comes up to it and walks on at their pace, not past it and back. 0 at its
+        /// edge or in it. Her line passing beside them (her place as they walk) has nothing to near: nothing holds
+        /// her back there. Why: catching a walker (R.E.P.O.: 2 units/s) up from straight behind, she came on at his
+        /// pace and a catch-up, 3.2 units/s 2.3 off; he stood, and with 0.7 to stop in she went from 3.2 to a stand
+        /// in half a second, at the floor 0.4 into his personal space.
+        /// </summary>
+        internal static float NearingTop(float room, float yours, float speed, float react)
+        {
+            if (!(react >= 0) || float.IsInfinity(react)) react = 0;
+            float top = StopsIn(room, react);
+            if (!(yours > 0) || float.IsInfinity(yours) || !(top > yours)) return top;
+            float over = Math.Max(0, (speed >= 0 && !float.IsInfinity(speed) ? speed : 0) - yours);
+            return Math.Min(top, yours + ArriveSpeed(over, room - HaltDistance(yours, 0) - yours * react));
+        }
+
+        /// <summary>The fastest speed a halt seen <paramref name="react"/> seconds late stops her from within
+        /// <paramref name="room"/> units (<see cref="NearingTop"/>).</summary>
+        static float StopsIn(float room, float react)
+        {
+            if (!(room > 0)) return 0;
+            float lo = 0, hi = Math.Max(2 * RunTop, 2 * Top);
+            if (float.IsInfinity(room) || HaltDistance(hi, 0) + hi * react <= room) return hi;
+            for (int i = 0; i < 18; i++)
+            {
+                float mid = 0.5f * (lo + hi);
+                if (HaltDistance(mid, 0) + mid * react <= room) lo = mid;
+                else hi = mid;
+            }
+            return lo;
+        }
+
+        /// <summary>
         /// One step of a halt nearing a person <paramref name="room"/> units outside their personal space
         /// (<paramref name="closing"/>: the part of her <paramref name="speed"/> toward them): <see cref="Halt"/>,
         /// or, where that would carry her more than <see cref="SpaceGive"/> into it, a harder brake at once —

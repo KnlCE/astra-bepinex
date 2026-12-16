@@ -528,4 +528,143 @@ public class GaitLawTests
         // ...and came up to you at a run's pace, not lost.
         Assert.InRange(caughtUpIn, 0.5f, 8f);
     }
+
+    /// <summary>How long the follower takes to see you stand: a sample of your pace (its SampleEvery).</summary>
+    const float React = 0.15f;
+
+    [Fact]
+    public void Beside_you_nothing_holds_her_back_and_behind_you_she_nears_you_only_as_fast_as_she_can_stop()
+    {
+        const float keep = 1.6f;
+        // Her place beside you as you walk (the follower's: 50° to 105° off your heading, 1.15 of KeepDistance
+        // off at least) at your pace: her line never goes into your personal space — nothing to hold back.
+        foreach (float deg in new[] { 50f, 70f, 90f, 105f })
+        foreach (float off in new[] { keep * 1.15f, 2.5f, 3.5f })
+        foreach (float pace in new[] { 1f, 2f, 4f })
+        {
+            float a = deg * (float)Math.PI / 180;
+            GaitLaw.Ahead(off * (float)Math.Cos(a), off * (float)Math.Sin(a), pace, 0, keep, out float closing, out _);
+            Assert.True(closing == 0, $"beside you at {deg}°, {off} off: closing {closing}");
+        }
+        // Nearing you: from her top a halt seen React late stands her at your personal space's edge; the more
+        // room, the faster; none at its edge or in it, nor from no number.
+        float last = 0;
+        for (float room = 0.05f; room <= 3f; room += 0.05f)
+        {
+            float top = GaitLaw.NearingTop(room, 0, 0, React);
+            Assert.True(GaitLaw.HaltDistance(top, 0) + top * React <= room + 1e-3f, $"{room}: {top}");
+            Assert.True(top >= last, $"{room}: {top} under {last}");
+            last = top;
+        }
+        Assert.Equal(0, GaitLaw.NearingTop(0, 2, 2, React));
+        Assert.Equal(0, GaitLaw.NearingTop(-1, 2, 3, React));
+        Assert.Equal(0, GaitLaw.NearingTop(float.NaN, float.NaN, float.NaN, React));
+        Assert.True(GaitLaw.NearingTop(float.PositiveInfinity, 2, 3, float.NaN) >= GaitLaw.Top);
+    }
+
+    /// <summary>
+    /// You walk at <paramref name="pace"/> and she catches you up from straight behind, <paramref name="start"/>
+    /// off at <paramref name="speed"/>, at the follower's catch-up (as in
+    /// After_a_sprinting_player_she_falls_behind_at_her_run_and_catches_up_at_it), nearing you no faster than
+    /// <see cref="GaitLaw.NearingTop"/> when <paramref name="governed"/>. You stand at once when she is
+    /// <paramref name="standAt"/> behind, or after 12 s. Your pace as she sees it: a sample every 0.15 s, 0.6 of it
+    /// taken in, eased over 0.35 s for her own pace; under 0.8 you stand for her, and she halts as the follower does
+    /// (HaltBefore, HaltShort; standing about within 0.5 of her place 2 off, a halt too), her step into your personal
+    /// space past SpaceGive taken off (cut).
+    /// </summary>
+    static (float nearest, float hardest, float cut, float gap, float slowest, float drift) Behind(
+        float pace, float start, float speed, float standAt, bool governed)
+    {
+        const float keep = 1.6f, place = 2f;
+        float you = start, her = 0, heading = 0, change = 0, t = 0;
+        float sampleAt = you, sampleAge = 0, seen = pace, eased = pace;
+        float nearest = float.MaxValue, hardest = 0, cut = 0, gap = 0, slowest = float.MaxValue, upWith = -1;
+        float closest = float.MaxValue, drift = 0;
+        bool standing = false, bracing = false;
+        for (int i = 0; i < 60 * 30; i++, t += Dt)
+        {
+            if (!standing && (you - her <= standAt || t >= 12))
+            {
+                standing = true;
+                gap = you - her;
+            }
+            if (!standing) you += pace * Dt;
+            sampleAge += Dt;
+            if (sampleAge >= 0.15f)
+            {
+                seen += ((you - sampleAt) / sampleAge - seen) * 0.6f;
+                sampleAt = you;
+                sampleAge = 0;
+            }
+            eased += (seen - eased) * (1 - (float)Math.Exp(-Dt / 0.35f));
+            float apart = you - her, room = apart - keep, before = speed;
+            if (seen >= 0.8f)
+            {
+                float most = Math.Min(2f, 0.6f + 0.25f * eased + 0.06f * Math.Max(0, apart - 3f));
+                float want = Math.Max(0, eased + Math.Min(apart * 0.5f, most));
+                // Straight behind you her line goes into your personal space: all of her speed nears you.
+                if (governed) want = Math.Min(want, GaitLaw.NearingTop(room, eased, speed, React));
+                GaitLaw.Step(ref heading, ref speed, ref change, Math.Min(want, GaitLaw.Top), 0, Dt);
+                // Once up with you (at your pace), she never drops behind it while you walk on.
+                if (!standing && upWith < 0 && speed >= pace) upWith = t;
+                if (!standing && upWith >= 0 && t > upWith + 1) slowest = Math.Min(slowest, speed);
+                // ...nor falls back from you: how much further off she got than she had been.
+                if (!standing && upWith >= 0)
+                {
+                    closest = Math.Min(closest, apart);
+                    drift = Math.Max(drift, apart - closest);
+                }
+            }
+            else
+            {
+                if (!bracing && GaitLaw.HaltBefore(speed, change, speed, room, Dt)) bracing = true;
+                if (bracing || apart <= place + 0.5f) GaitLaw.HaltShort(ref speed, ref change, speed, room, Dt);
+                else
+                {
+                    float left = apart - place - 0.5f;
+                    float want = Math.Min(Math.Min(3.8f, 1.2f + Math.Max(0, left - 1f) * 0.35f), GaitLaw.ArriveSpeed(speed, left) + 0.3f);
+                    GaitLaw.Step(ref heading, ref speed, ref change, want, 0, Dt);
+                }
+            }
+            if (apart < keep - GaitLaw.SpaceGive && speed > 0)
+            {
+                cut = Math.Max(cut, speed);
+                speed = 0;
+            }
+            if (speed > 0) hardest = Math.Max(hardest, (before - speed) / Dt);
+            her += speed * Dt;
+            if (standing) nearest = Math.Min(nearest, you - her);
+        }
+        return (nearest, hardest, cut, gap, slowest, drift);
+    }
+
+    [Fact]
+    public void Catching_you_up_from_behind_as_you_walk_she_can_always_stop_short_of_you_when_you_stand()
+    {
+        // R.E.P.O.: you walked at 2, she came up behind you at 3.2 and was 2.3 off when you stood: from 3.2 to a
+        // stand in half a second, at 1.2 off. Now she nears you no faster than she stops from at the edge of your
+        // personal space: straight behind you she keeps the room to, at your pace.
+        const float keep = 1.6f;
+        int played = 0;
+        var wrong = new System.Collections.Generic.List<string>();
+        foreach (float pace in new[] { 1.4f, 2f, 2.6f })
+        foreach (float standAt in new[] { 2.3f, 2.6f, 3f, 4f })
+        foreach (float start in new[] { 6f, 9f })
+        {
+            played++;
+            var b = Behind(pace, start, 3f, standAt, governed: true);
+            string seen = $"you {pace}, from {start}, standing at {standAt}: she was {b.gap:0.00} off, stood {b.nearest:0.00} off, "
+                + $"braked at {b.hardest:0.0} at most, walking with you at {b.slowest:0.00} at least, fell back {b.drift:0.00}";
+            TestContext.Current.TestOutputHelper?.WriteLine(seen);
+            if (b.cut > 0 || b.nearest < keep - GaitLaw.SpaceGive || b.hardest > GaitLaw.Brake + 1e-3f
+                || b.slowest < pace - 0.05f || b.drift > 0.1f) wrong.Add(seen);
+        }
+        Assert.True(played >= 24);
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+        // As it was: at 3 behind you at 2.3 when you stood, she stopped hard, at the floor of your personal space.
+        var old = Behind(2f, 6f, 3f, 2.3f, governed: false);
+        TestContext.Current.TestOutputHelper?.WriteLine($"as it was: {old.gap:0.00} off, nearest {old.nearest:0.00}, hardest {old.hardest:0.0}, cut {old.cut:0.00}");
+        Assert.True(old.hardest > GaitLaw.Brake + 1f || old.cut > 0 || old.nearest < keep - GaitLaw.SpaceGive + 0.05f,
+            $"the old catch-up stood at {old.nearest}, braking at {old.hardest}");
+    }
 }
