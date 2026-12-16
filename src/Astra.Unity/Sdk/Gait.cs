@@ -29,6 +29,16 @@ namespace Astra.Sdk
         /// standing; her gait brings her to a halt a few centimetres on.</summary>
         public const float ArrivedWithin = 0.3f;
 
+        /// <summary>
+        /// Her top speed in this world now, units per second: her run at its fastest (4 of her own metres a
+        /// second) at her size, at most <see cref="FollowSettings.MaxSpeed"/>. Her gait never goes faster,
+        /// whatever pace you ask (<see cref="Step"/>, <see cref="Walk(Vector3, Vector3, float, float, bool)"/>):
+        /// a player who runs faster leaves her behind, and she catches up at it. A brain that moves her itself,
+        /// not by a gait, moves her no faster than this either. Why: catching up a sprinting player she ran at
+        /// 6.6 units/s, past what her run can be, and lunged with her feet dragged behind her.
+        /// </summary>
+        public static float Top => GaitLaw.Top;
+
         /// <summary>Where she is going: radians from +x toward +z.</summary>
         public float Heading;
         /// <summary>How fast, in units per second; never negative.</summary>
@@ -41,6 +51,25 @@ namespace Astra.Sdk
         /// turning on the spot first.</summary>
         public static Gait Standing(Vector3 facing) =>
             new Gait { Heading = Mathf.Atan2(facing.z, facing.x) };
+
+        /// <summary>
+        /// A gait in the stride she is in now, whoever walked her the frames before (the stock follower,
+        /// another walk of the brain's): headed the way she went, as fast. Start a walk here, not
+        /// <see cref="Standing"/>, when the brain takes her over from another: she carries on in her stride
+        /// instead of stopping dead and setting off from nothing (R.E.P.O.: a walk back handed to the stock
+        /// follower at 3 units/s). The foundation measures her own moves (on a <see cref="Her.Carrier"/>, on
+        /// it); she stands after a cut, a placement (a frame's jump the frame before did not make), and a
+        /// menu, a pause or a load (a move over 0.25 s or 3 frames old), and after a frame in the air (a
+        /// leap or a fall is not walked: <see cref="Her.Airborne"/>). The stride is never faster than
+        /// 1.25 × <see cref="FollowSettings.MaxSpeed"/>, nor than her run (<see cref="Top"/>).
+        /// </summary>
+        public static Gait Moving(FrameContext f)
+        {
+            var her = f.Her;
+            return her.stride.Take(f.Follow.MaxSpeed, Time.frameCount, Time.realtimeSinceStartup, out float heading, out float speed)
+                ? new Gait { Heading = heading, Speed = speed }
+                : Standing(her.Facing);
+        }
 
         /// <summary>The way she is going, horizontal, of length 1.</summary>
         public Vector3 Direction => new Vector3(Mathf.Cos(Heading), 0, Mathf.Sin(Heading));

@@ -135,6 +135,7 @@ namespace Astra.Unity
                 // Constant for the component's life: assigned once (M5), not a new delegate every
                 // RunFrame.
                 frame.HoldImpl = follow.Hold;
+                frame.HaltImpl = follow.Halt;
                 follow.Note = m => log.LogInfo("follow: " + m);
                 if (!string.IsNullOrEmpty(settings.Toggle.Value))
                 {
@@ -396,6 +397,8 @@ namespace Astra.Unity
                 }
             }
 
+            // Her run at its fastest in this world (her size, the game's MaxSpeed): no gait goes faster.
+            GaitLaw.Top = GaitLaw.TopFor(scale, frame.Follow.MaxSpeed);
             var brain = integration?.Brain;
             if (brain == null || !Guarded("brain", () => { brain.Step(frame); Checked(her); return true; }, () => false)) follow.Step(frame);
             if (!Finite(her.Position) || !Finite(her.Facing) || (her.Up.HasValue && !Finite(her.Up.Value)))
@@ -429,6 +432,10 @@ namespace Astra.Unity
             if (jumped) velocity = Vector3.zero;
             else if (!switched) velocity = Vector3.Lerp(velocity, moved / dt, 1 - Mathf.Exp(-dt * 12));
             if (!Finite(velocity)) velocity = Vector3.zero;
+            // ...and her stride, unsmoothed, for a brain that takes her over walking (Gait.Moving): this frame's
+            // own move and the frame before's; none across a cut or a carrier taken, left or switched, nor in the
+            // air (a brain's leap: PEAK flew her over the ground at up to 8.75 units/s, and she halted from that).
+            her.stride.Record(Time.frameCount, Time.realtimeSinceStartup, moved.x, moved.z, dt, jumped || switched, her.Airborne);
             cutOwed |= jumped || switched;
             carrierId = id;
             if (carrier != null)
