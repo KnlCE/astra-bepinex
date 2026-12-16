@@ -41,8 +41,14 @@ namespace Astra.Unity
             // URP 17's post-exposure (1 elsewhere, including HDRP: its own exposure already
             // covers it): read once per light message, folded into every value the feed sends.
             light.PostExposure = UrpHook.PostExposure();
+            // Its slope only to an engine that knows the word: an older one keeps its curve anyway.
             Look? look = integration?.LookFloor is float floor
-                ? new Look { Floor = floor, Ceiling = integration.LookCeiling ?? 1.40f }
+                ? new Look
+                {
+                    Floor = floor,
+                    Ceiling = integration.LookCeiling ?? 1.40f,
+                    Slope = integration.LookSlope is float slope && link.Supports("look.slope") ? slope : (double?)null,
+                }
                 : (Look?)null;
             // What she is lit with, every 10 s when it changed: the line a player pastes when
             // she looks wrong. wantSummary (M5) tells Message() to build the interpolated

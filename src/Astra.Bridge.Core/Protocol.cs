@@ -146,11 +146,16 @@ namespace Astra.Bridge
         public double Visible;
     }
 
-    /// <summary>Where her gaze should keep to, vertically, for <c>light</c>'s <c>look</c>. Builder
-    /// support only for now — nothing sends it yet; the engine side is still being built.</summary>
+    /// <summary>A game's taste for the band her light is held in, for <c>light</c>'s <c>look</c>
+    /// (<c>GameIntegration.UseLook</c>): the floor she never goes below and the ceiling she never goes
+    /// above, as multiples of her albedo, and — for an engine whose <c>caps</c> has
+    /// <c>look.slope</c> — a straight line from the floor instead of the engine's curve.</summary>
     public struct Look
     {
         public double Floor, Ceiling;
+        /// <summary>Her level per unit of the world's light, on a straight line from the floor that
+        /// stops at the ceiling; null = the engine's curve (and the field is not sent).</summary>
+        public double? Slope;
     }
 
     /// <summary>The haze her picture — composited AFTER the game's own post-processing — never
@@ -457,8 +462,7 @@ namespace Astra.Bridge
         /// <paramref name="ambientSrc"/> is not local; null = not said.</param>
         /// <param name="suns">Up to three EXTRA realtime directional lights besides <paramref name="sun"/>,
         /// strongest first, each validated and clamped the same way; null or empty = none.</param>
-        /// <param name="look">Where her gaze should keep to, vertically; null = not said (builder
-        /// support only — nothing sends this yet).</param>
+        /// <param name="look">The game's taste for her light's band; null = the engine's.</param>
         public static string Light(Sun? sun, Vec3? ambient, Vec3[] cube, IList<Lamp> lamps, string ambientSrc, double? open, IList<Sun> suns, Look? look) =>
             Light(sun, ambient, cube, lamps, ambientSrc, open, suns, look, null);
 
@@ -476,8 +480,7 @@ namespace Astra.Bridge
         /// <paramref name="ambientSrc"/> is not local; null = not said.</param>
         /// <param name="suns">Up to three EXTRA realtime directional lights besides <paramref name="sun"/>,
         /// strongest first, each validated and clamped the same way; null or empty = none.</param>
-        /// <param name="look">Where her gaze should keep to, vertically; null = not said (builder
-        /// support only — nothing sends this yet).</param>
+        /// <param name="look">The game's taste for her light's band; null = the engine's.</param>
         /// <param name="fog">The haze her picture never sees; null = none.</param>
         public static string Light(Sun? sun, Vec3? ambient, Vec3[] cube, IList<Lamp> lamps, string ambientSrc, double? open, IList<Sun> suns, Look? look, Fog? fog)
         {
@@ -560,8 +563,11 @@ namespace Astra.Bridge
             {
                 var lk = look.Value;
                 if (!Vec3.Finite(lk.Floor) || !Vec3.Finite(lk.Ceiling)) return Reject("light: a non-finite look");
+                if (lk.Slope.HasValue && !Vec3.Finite(lk.Slope.Value)) return Reject("light: a non-finite look slope");
                 double floor = Math.Max(0.01, Math.Min(0.40, lk.Floor)), ceiling = Math.Max(0.8, Math.Min(2.0, lk.Ceiling));
-                w.Open("look").Num("floor", floor).Num("ceiling", ceiling).Close();
+                w.Open("look").Num("floor", floor).Num("ceiling", ceiling);
+                if (lk.Slope.HasValue) w.Num("slope", Math.Max(0.05, Math.Min(2.0, lk.Slope.Value)));
+                w.Close();
             }
             if (fog.HasValue)
             {

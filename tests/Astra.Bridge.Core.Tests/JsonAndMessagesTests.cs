@@ -173,6 +173,21 @@ public class JsonAndMessagesTests
         Assert.Contains("\"look\":{\"floor\":0.4,\"ceiling\":2}", Look(0.9, 9));
     }
 
+    /// <summary>`look.slope` (a game's straight line for her light): written only when the game set it,
+    /// after the floor and ceiling, within 0.05..2.0; a non-finite one refuses the message.</summary>
+    [Fact]
+    public void a_look_slope_is_sent_only_when_set_and_bounded()
+    {
+        string Look(double? slope) =>
+            Messages.Light(null, new Vec3(0.2, 0.2, 0.2), null, null, null, null, null, new Look { Floor = 0.05, Ceiling = 1.4, Slope = slope });
+        Assert.Contains("\"look\":{\"floor\":0.05,\"ceiling\":1.4}", Look(null));
+        Assert.DoesNotContain("slope", Look(null));
+        Assert.Contains("\"look\":{\"floor\":0.05,\"ceiling\":1.4,\"slope\":0.42}", Look(0.42));
+        Assert.Contains("\"slope\":0.05", Look(0.001));
+        Assert.Contains("\"slope\":2", Look(9));
+        Assert.Null(Look(double.NaN));
+    }
+
     /// <summary>The two older overloads bind unchanged and still write exactly today's JSON — the new
     /// fields are additive, never a breaking change to a mod built against them.</summary>
     [Fact]
