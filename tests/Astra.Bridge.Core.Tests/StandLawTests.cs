@@ -138,4 +138,21 @@ public class StandLawTests
         Assert.Equal(0, StandLaw.StrollWait(float.NaN));
         Assert.Equal(0, StandLaw.StrollWait(-1));
     }
+
+    [Fact]
+    public void A_strolls_way_goes_round_your_personal_space_never_through_it()
+    {
+        const float keep = 1.6f;
+        // You at the origin, she 2.5 off on one side, the spot 2.5 off on the other: straight through you.
+        float through = StandLaw.Nearest(-2.5f, 0, 2.5f, 0.3f, 0, 0);
+        Assert.True(through < 0.5f, $"{through}");
+        Assert.False(StandLaw.StrollKeepsClear(through, 2.5f, keep));
+        // Round you, by a corner off to your side.
+        float round = Math.Min(StandLaw.Nearest(-2.6f, 0, 0, 2.6f, 0, 0), StandLaw.Nearest(0, 2.6f, 2.6f, 0, 0, 0));
+        Assert.True(StandLaw.StrollKeepsClear(round, 2.6f, keep), $"{round}");
+        // Standing inside that clearance (1.7 off): off away from you, yes; nearer you, no.
+        Assert.True(StandLaw.StrollKeepsClear(StandLaw.Nearest(1.7f, 0, 4f, 1f, 0, 0), 1.7f, keep));
+        Assert.False(StandLaw.StrollKeepsClear(StandLaw.Nearest(1.7f, 0, -1f, 3f, 0, 0), 1.7f, keep));
+        Assert.False(StandLaw.StrollKeepsClear(float.NaN, 2.5f, keep));
+    }
 }

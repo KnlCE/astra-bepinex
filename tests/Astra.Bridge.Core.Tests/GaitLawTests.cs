@@ -286,4 +286,78 @@ public class GaitLawTests
         Assert.Equal(0f, speed);
         Assert.Equal(0f, change);
     }
+
+    /// <summary>
+    /// She walks straight at a person who stands <paramref name="start"/> units off, at <paramref name="speed"/>
+    /// to the last (a follower that slows late: the worst), and halts as the follower does (HaltBefore, then
+    /// HaltShort); inside their personal space past SpaceGive her step toward them is taken off, as the follower
+    /// takes it off. Where she stands, the hardest she braked (units/s²), and the speed a step was taken off at
+    /// (0: none). <paramref name="brace"/> false: no halt before it, the floor at the edge (as it was).
+    /// </summary>
+    static (float stands, float hardest, float cut, float took) Approach(float start, float speed, float keep, bool brace = true)
+    {
+        float at = start, change = 0, hardest = 0, cut = 0;
+        float floor = keep - (brace ? GaitLaw.SpaceGive : 0);
+        bool bracing = false;
+        int frames = 0;
+        for (; frames < 1200 && speed > 0; frames++)
+        {
+            float room = at - keep, before = speed;
+            if (brace && !bracing && GaitLaw.HaltBefore(speed, change, speed, room, Dt)) bracing = true;
+            if (bracing) GaitLaw.HaltShort(ref speed, ref change, speed, room, Dt);
+            if (at < floor && speed > 0)
+            {
+                cut = Math.Max(cut, speed);
+                speed = 0;
+            }
+            // (the last frame's snap to a stand from under StopSnap + a frame's brake is no brake)
+            if (speed > 0) hardest = Math.Max(hardest, (before - speed) / Dt);
+            at -= speed * Dt;
+        }
+        return (at, hardest, cut, frames * Dt);
+    }
+
+    [Fact]
+    public void Coming_up_to_you_fast_she_halts_in_time_to_stand_at_your_personal_space_never_stopped_dead_at_it()
+    {
+        const float keep = 1.6f;
+        int played = 0;
+        foreach (float speed in new[] { 1.5f, 2f, 2.5f, 3f, 3.5f, 4f })
+        foreach (float start in new[] { 3f, 4f, 6f, 10f })
+        {
+            if (start < keep + GaitLaw.HaltDistance(speed, 0) + 0.05f) continue; // nearer: the next test
+            played++;
+            var a = Approach(start, speed, keep);
+            Assert.True(a.cut == 0, $"from {speed} at {start}: a step taken off at {a.cut}");
+            Assert.InRange(a.stands, keep - 0.05f, keep + 0.2f);
+            Assert.True(a.hardest <= GaitLaw.Brake + 1e-3f, $"from {speed} at {start}: braked at {a.hardest}");
+            // As it was: she walked on to its edge and was stopped dead there.
+            var old = Approach(start, speed, keep, brace: false);
+            Assert.True(old.cut >= speed - 1e-3f, $"from {speed} at {start}: the old stop cut {old.cut}");
+        }
+        Assert.True(played >= 16, $"{played} approaches");
+    }
+
+    [Fact]
+    public void Halted_at_the_edge_of_your_personal_space_still_walking_she_stops_within_a_stride_not_in_a_frame()
+    {
+        // A brain hands her a halt 0.1 units outside it (R.E.P.O.'s truck: at 1.7 of 1.6, at 2.2 units/s).
+        const float keep = 1.6f;
+        foreach (float speed in new[] { 1.5f, 2.2f, 3f })
+        {
+            var a = Approach(keep + 0.1f, speed, keep);
+            TestContext.Current.TestOutputHelper?.WriteLine($"from {speed}: stands {a.stands:0.00} in {a.took:0.00} s, braked at {a.hardest:0.0}, cut {a.cut:0.00}");
+            Assert.True(a.hardest <= GaitLaw.HardBrake + 1e-3f, $"from {speed}: braked at {a.hardest}");
+            Assert.True(a.took >= 0.15f, $"from {speed}: stood in {a.took} s");
+            Assert.True(a.cut < 0.5f, $"from {speed}: a step taken off at {a.cut}");
+            Assert.True(a.stands >= keep - GaitLaw.SpaceGive - 0.02f, $"from {speed}: stands {a.stands}");
+        }
+        // Not nearing (closing 0): a halt as ever.
+        float s1 = 2, c1 = 0, s2 = 2, c2 = 0;
+        GaitLaw.HaltShort(ref s1, ref c1, 0, 0.1f, Dt);
+        GaitLaw.Halt(ref s2, ref c2, Dt);
+        Assert.Equal(s2, s1);
+        Assert.False(GaitLaw.HaltBefore(3, 0, 0, 0.1f, Dt));
+        Assert.False(GaitLaw.HaltBefore(3, 0, float.NaN, 0.1f, Dt));
+    }
 }

@@ -23,6 +23,32 @@ namespace Astra.Bridge
         /// one turn of 200–310° in a second or so, and her body turned it all.</summary>
         internal const float LookBeforeStroll = 1.2f;
 
+        /// <summary>A stroll's pace, units/s: a slow walk about a person who stands. At 1.1 to 1.9 it was a brisk
+        /// walk round him (R.E.P.O.).</summary>
+        internal const float StrollSlowest = 0.9f, StrollFastest = 1.3f;
+
+        /// <summary>A stroll's way keeps this far outside your personal space, units.</summary>
+        internal const float StrollClear = 0.2f;
+
+        /// <summary>The nearest the leg from (<paramref name="ax"/>, <paramref name="az"/>) to
+        /// (<paramref name="bx"/>, <paramref name="bz"/>) comes to (<paramref name="px"/>, <paramref name="pz"/>).</summary>
+        internal static float Nearest(float ax, float az, float bx, float bz, float px, float pz)
+        {
+            float dx = bx - ax, dz = bz - az;
+            float l2 = dx * dx + dz * dz;
+            float t = l2 > 1e-8f ? Math.Max(0, Math.Min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0;
+            float x = ax + dx * t - px, z = az + dz * t - pz;
+            return (float)Math.Sqrt(x * x + z * z);
+        }
+
+        /// <summary>A stroll's way, its <paramref name="nearest"/> to you, keeps clear of you: never nearer than
+        /// <paramref name="keep"/> (your personal space) and <see cref="StrollClear"/>, nor, from nearer than that,
+        /// nearer than she stands now (<paramref name="startApart"/>: she walks off or round, never closer). Why: a
+        /// spot out of your personal space on your far side had its way through it, and on that way what her
+        /// steps took toward you was taken off each frame: she slid round you sideways, her stride cut.</summary>
+        internal static bool StrollKeepsClear(float nearest, float startApart, float keep) =>
+            nearest >= Math.Min(startApart, keep + StrollClear) - 0.05f;
+
         /// <summary>Whether she turns to you this frame, standing: you are <paramref name="off"/> degrees off her
         /// facing, <paramref name="near"/> her or not; <paramref name="lookingAround"/> (after a stroll) she does not
         /// start.</summary>

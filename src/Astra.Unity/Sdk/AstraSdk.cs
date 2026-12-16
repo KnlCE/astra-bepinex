@@ -466,8 +466,9 @@ namespace Astra.Sdk
         /// <summary>
         /// As <see cref="Hold"/>, but first she comes to a halt in the stride she is in
         /// (<see cref="Gait.Moving"/>), as a person stops: her gait's brake, about 0.4 units in half a second
-        /// from a walk, 1.4 in 0.8 s from a jog at 3 — along the game's colliders, never off the ground she stands on (a stair's edge, a drop), never
-        /// into the player's personal space (<see cref="FollowSettings.KeepDistance"/>). Then she holds. For a
+        /// from a walk, 1.4 in 0.8 s from a jog at 3 — along the game's colliders, never off the ground she stands on (a stair's edge, a drop), and
+        /// short of the player's personal space (<see cref="FollowSettings.KeepDistance"/>): halted at its edge still walking,
+        /// she brakes harder, within a stride, up to 0.4 units into it, never stopped dead at it. Then she holds. For a
         /// brain that walked her up to the player or a spot, an order to wait, a walk handed over to a wait:
         /// Hold there stopped her dead from 3 units/s (R.E.P.O.). Standing, it is Hold.
         /// </summary>

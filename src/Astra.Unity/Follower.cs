@@ -16,7 +16,8 @@ namespace Astra.Unity
     /// <item>when you walk off, she comes along BESIDE you, on the side she is on, sometimes a little
     /// ahead, sometimes a little behind — never in your back, where a first-person player cannot see
     /// her and a third-person camera looks through her; she paces you instead of chasing a point;</item>
-    /// <item>she never comes closer than <see cref="FollowSettings.KeepDistance"/> on her own;</item>
+    /// <item>she never heads closer than <see cref="FollowSettings.KeepDistance"/> on her own: coming up to you as you
+    /// stand she halts in time to stand at its edge, and her strolls go round it;</item>
     /// <item>she slides along walls, steps up and down, falls off ledges, and appears near you (in
     /// front of you at a side first) when you are far or she is stuck.</item>
     /// </list>
@@ -113,6 +114,9 @@ namespace Astra.Unity
         // Roam: where to, how fast, for how long at most.
         Vector3 roamTo;
         float roamSpeed, roamLeft;
+        // Halting to stand at the edge of your personal space (GaitLaw.HaltBefore), until she stands or no longer
+        // nears you.
+        bool bracing;
         // Follow: the place beside you she keeps (angle off your heading, distance, which side),
         // re-picked every few seconds so she drifts ahead and back like someone walking with you.
         float tripAngle, tripDistance, tripLeft, side = 1;
@@ -272,8 +276,20 @@ namespace Astra.Unity
             if (gait.Speed < 0.05f && wantFlat <= SetOff) gait.Heading = Mathf.Atan2(her.Facing.z, her.Facing.x);
             // Standing about with her stride still on (arrived, a stroll over, taken over walking away): she stops as
             // a person does (GaitLaw.Halt), not on the tail of a stop that creeps on for seconds, her feet sliding.
-            bool braking = mode == Mode.Idle && gait.Speed > 0;
-            if (braking) GaitLaw.Halt(ref gait.Speed, ref gait.Change, dt);
+            // Coming up to you as you stand, she halts in time to stand at the edge of your personal space
+            // (GaitLaw.HaltBefore): she slowed late, toward where she meant to stand, and reached it still walking.
+            // Not while you walk (she keeps beside you, and would stop and go) nor on a stroll (its way keeps clear
+            // of you).
+            float closing = Vector3.Dot(gait.Velocity, towardYou);
+            float room = personal - s.KeepDistance;
+            if (bracing && (gait.Speed <= 0 || closing <= 0.05f || mode == Mode.Roam)) bracing = false;
+            if (!bracing && mode != Mode.Roam && pace < Walking && GaitLaw.HaltBefore(gait.Speed, gait.Change, closing, room, dt))
+            {
+                bracing = true;
+                if (Verbose) Note?.Invoke($"halts short of you: {gait.Speed:0.0} units/s, {room:0.0} outside your personal space");
+            }
+            bool braking = (mode == Mode.Idle && gait.Speed > 0) || bracing;
+            if (braking) GaitLaw.HaltShort(ref gait.Speed, ref gait.Change, Mathf.Max(0, closing), room, dt);
             else gait.Step(want, dt);
             var horizontal = gait.Velocity;
             var moved = Slide(f, horizontal * dt);
@@ -286,9 +302,10 @@ namespace Astra.Unity
             }
             // How far her step got her: after the colliders, before what she gives up on purpose below.
             headway.Add(dt, wantFlat, horizontal.x * dt, horizontal.z * dt, moved.x, moved.z);
-            // ...and no step of hers takes her nearer you in it (her gait may still be turning away).
+            // ...and no step of hers takes her nearer you in it (her gait may still be turning away) — a halt at
+            // speed may carry her a little in (GaitLaw.SpaceGive), never further: there it is taken off.
             float nearer = Vector3.Dot(new Vector3(moved.x, 0, moved.z), towardYou);
-            if (personal < s.KeepDistance && nearer > 0)
+            if (personal < s.KeepDistance - GaitLaw.SpaceGive && nearer > 0)
             {
                 moved -= towardYou * nearer;
                 gait.Speed = new Vector3(moved.x, 0, moved.z).magnitude / dt;
@@ -465,7 +482,7 @@ namespace Astra.Unity
             if (look == Vector3.zero) look = Vector3.forward;
             float near = Mathf.Max(s.KeepDistance * 1.2f, 1f);
             if (s.RoamRadius <= near) return false;
-            int tooNear = 0, noGround = 0, steep = 0, blocked = 0, uneven = 0, drop = 0, noWay = 0, moving = 0, asks = 0;
+            int tooNear = 0, noGround = 0, steep = 0, blocked = 0, uneven = 0, drop = 0, noWay = 0, moving = 0, throughYou = 0, asks = 0;
             for (int i = 0; i < 12; i++)
             {
                 float angle = rng.NextDouble() < 0.6 ? Range(-75f, 75f) : Range(-180f, 180f);
@@ -518,8 +535,14 @@ namespace Astra.Unity
                     if (Verbose && moving == 1) Note?.Invoke($"roam: a spot {across:0.0} away has '{body.collider.name}' (layer {LayerMask.LayerToName(body.collider.gameObject.layer)}) on the way, a body that moves");
                     continue;
                 }
+                // Its way round you, not through your personal space (StandLaw.StrollKeepsClear).
+                if (!StrollKeepsClear(strollLegs, player, new Vector3(her.x - player.x, 0, her.z - player.z).magnitude, s.KeepDistance))
+                {
+                    throughYou++;
+                    continue;
+                }
                 roamTo = ground.point;
-                roamSpeed = Range(1.1f, 1.9f);
+                roamSpeed = Range(StandLaw.StrollSlowest, StandLaw.StrollFastest);
                 roamLeft = 10f;
                 if (Verbose) Note?.Invoke($"roam: off to a spot {across:0.0} away ({Vector3.Distance(roamTo, player):0.0} from you)");
                 return true;
@@ -527,7 +550,7 @@ namespace Astra.Unity
             if (Verbose && (failNoteIn -= 1) <= 0)
             {
                 failNoteIn = 3;
-                Note?.Invoke($"roam: no spot in 12 tries ({tooNear} too near her, {noGround} no ground, {steep} too steep, {uneven} uneven, {blocked} blocked, {drop} a drop on the way, {noWay} no way, {moving} a moving body on the way{(asks > StrollAsks ? $", {StrollAsks} ways asked" : "")})");
+                Note?.Invoke($"roam: no spot in 12 tries ({tooNear} too near her, {noGround} no ground, {steep} too steep, {uneven} uneven, {blocked} blocked, {drop} a drop on the way, {noWay} no way, {moving} a moving body on the way, {throughYou} through your personal space{(asks > StrollAsks ? $", {StrollAsks} ways asked" : "")})");
             }
             return false;
         }
@@ -538,6 +561,14 @@ namespace Astra.Unity
 
         /// <summary>The nearest body the physics moves her capsule meets walking <paramref name="legs"/> (corners,
         /// from her): walls and floors are the path's and the checks' before; such a body is in no path map.</summary>
+        static bool StrollKeepsClear(System.Collections.Generic.List<Vector3> legs, Vector3 you, float startApart, float keep)
+        {
+            for (int i = 1; i < legs.Count; i++)
+                if (!StandLaw.StrollKeepsClear(StandLaw.Nearest(legs[i - 1].x, legs[i - 1].z, legs[i].x, legs[i].z, you.x, you.z), startApart, keep))
+                    return false;
+            return true;
+        }
+
         static bool MovingOnTheWay(FrameContext f, System.Collections.Generic.List<Vector3> legs, out RaycastHit hit)
         {
             hit = default;
@@ -707,18 +738,24 @@ namespace Astra.Unity
             var moved = Vector3.zero;
             if (gait.Speed > 0)
             {
-                // A person stopping: her gait's brake, at once and kept (GaitLaw.Halt), heading kept.
-                GaitLaw.Halt(ref gait.Speed, ref gait.Change, dt);
-                var step = gait.Velocity * dt;
-                moved = Slide(f, step);
-                // Never into your personal space...
+                // A person stopping: her gait's brake, at once and kept (GaitLaw.Halt), heading kept — harder when
+                // it would carry her well into your personal space (a brain halts her at its edge still walking:
+                // GaitLaw.HaltShort), not stopped dead at it.
+                var toYou = Vector3.zero;
+                float flat = 0;
                 if (f.Player is PlayerInfo p)
                 {
-                    var toYou = new Vector3(p.Feet.x - her.Position.x, 0, p.Feet.z - her.Position.z);
-                    float flat = toYou.magnitude;
-                    float nearer = flat > 1e-3f ? Vector3.Dot(new Vector3(moved.x, 0, moved.z), toYou / flat) : 0;
-                    if (flat < f.Follow.KeepDistance && nearer > 0) moved -= toYou / flat * nearer;
+                    toYou = new Vector3(p.Feet.x - her.Position.x, 0, p.Feet.z - her.Position.z);
+                    flat = toYou.magnitude;
+                    if (flat > 1e-3f) toYou /= flat;
                 }
+                float closing = Vector3.Dot(gait.Velocity, toYou);
+                GaitLaw.HaltShort(ref gait.Speed, ref gait.Change, Mathf.Max(0, closing), flat - f.Follow.KeepDistance, dt);
+                var step = gait.Velocity * dt;
+                moved = Slide(f, step);
+                // Never more than a little into your personal space...
+                float nearer = Vector3.Dot(new Vector3(moved.x, 0, moved.z), toYou);
+                if (f.Player is PlayerInfo && flat < f.Follow.KeepDistance - GaitLaw.SpaceGive && nearer > 0) moved -= toYou * nearer;
                 // ...and never off the ground she stands on (a stair's edge, a drop, a grating's rim): the footing
                 // check her strolls are picked by. Where it ends she stops, there.
                 if (moved.sqrMagnitude > 1e-8f && !WalkableTo(f, feet, her.Position, her.Position + moved))

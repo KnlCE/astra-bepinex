@@ -146,6 +146,70 @@ namespace Astra.Bridge
             return true;
         }
 
+        /// <summary>Braking at most this hard, units/s², and only to stand short of a person she nears at speed
+        /// (<see cref="HaltShort"/>): a person stops from a jog within a stride or two.</summary>
+        internal const float HardBrake = 9f;
+        /// <summary>A stop that has to be hard may carry her this far into a person's personal space at most,
+        /// units. Not stopped until its edge, she was stopped AT it: what her step took nearer the person was
+        /// taken off in one frame, a stop dead from up to 2.3 units/s (R.E.P.O.: 13 times in 23 minutes,
+        /// whenever she came up to the player fast).</summary>
+        internal const float SpaceGive = 0.4f;
+
+        /// <summary>How far a halt (<see cref="Halt"/>) takes her from <paramref name="speed"/> with
+        /// <paramref name="change"/> already in, units, her heading kept (frames of 1/60 s).</summary>
+        internal static float HaltDistance(float speed, float change)
+        {
+            const float dt = 1f / 60f;
+            float d = 0;
+            for (int i = 0; i < 600 && speed > 0; i++)
+            {
+                Halt(ref speed, ref change, dt);
+                d += speed * dt;
+            }
+            return d;
+        }
+
+        /// <summary>
+        /// Nearing a person (<paramref name="closing"/>: the part of her <paramref name="speed"/> toward them,
+        /// units/s) <paramref name="room"/> units outside their personal space: true when her halt has to begin
+        /// now for her to stand at its edge — a halt from 3 units/s takes 1.4 units. Why: she came on toward
+        /// the player as if to where she meant to stand, 2.3 to 3.4 units off, slowing late; when that place was
+        /// near him she reached his personal space still walking, and was stopped dead there.
+        /// </summary>
+        internal static bool HaltBefore(float speed, float change, float closing, float room, float dt) =>
+            closing > 0 && speed > 0 && HaltDistance(speed, change) * (closing / speed) + closing * dt >= room;
+
+        /// <summary>
+        /// One step of a halt nearing a person <paramref name="room"/> units outside their personal space
+        /// (<paramref name="closing"/>: the part of her <paramref name="speed"/> toward them): <see cref="Halt"/>,
+        /// or, where that would carry her more than <see cref="SpaceGive"/> into it, a harder brake at once —
+        /// enough to stand that far in, <see cref="HardBrake"/> at most. A brain that hands her a halt at the
+        /// edge of it at a walk's speed gets a stop within a stride, never one in a frame.
+        /// </summary>
+        internal static void HaltShort(ref float speed, ref float change, float closing, float room, float dt)
+        {
+            if (closing > 0 && speed > 0)
+            {
+                float along = Math.Min(1f, closing / speed);
+                float reach = room + SpaceGive;
+                if (HaltDistance(speed, change) * along > reach)
+                {
+                    // Her closing part stands within reach at closing² / (2 × reach); along her heading that is 1/along harder.
+                    float need = closing * closing / (2 * Math.Max(reach, 0.05f)) / along;
+                    float a = Clamp(need, Brake, HardBrake);
+                    change = -a;
+                    speed -= a * dt;
+                    if (!(speed >= StopSnap))
+                    {
+                        speed = 0;
+                        change = 0;
+                    }
+                    return;
+                }
+            }
+            Halt(ref speed, ref change, dt);
+        }
+
         /// <summary>An angle brought into (−π, π]: the shorter way round.</summary>
         internal static float Wrap(float a)
         {

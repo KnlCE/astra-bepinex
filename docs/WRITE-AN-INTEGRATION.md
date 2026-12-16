@@ -258,7 +258,7 @@ A brain is an `IBrain` with one method, `Step(FrameContext f)`, called every fra
 | `SupportBelow(point, reach, radius, out hit)` | the ground a foot stands on: under its centre, or where that is a hole deeper than a step, the highest walkable face under a disc (a crack narrower than it is no hole); `skipMovingBodies` leaves out bodies the physics moves |
 | `TrySpotNear(feet, forward, distance, out spot)` | a place to stand about `distance` from the feet: in front at a side first, then the sides, then straight ahead, then behind; false when there is none |
 | `Hold(lookAt)` | stay where she is under gravity, turned toward `lookAt` once it is over 20° off; walking, she stops dead (for a spot she must stand on exactly) |
-| `Halt(lookAt)` | as `Hold`, after she comes to a halt in her stride as a person does (about 0.4 units from a walk, 1.4 from a jog at 3, under a second), never off the ground she stands on or into the player's personal space (an order to wait, a walk that ends by the player) |
+| `Halt(lookAt)` | as `Hold`, after she comes to a halt in her stride as a person does (about 0.4 units from a walk, 1.4 from a jog at 3, under a second), never off the ground she stands on, and short of the player's personal space — braking harder (a stride, not a frame) when halted at its edge still walking, which may carry her up to 0.4 units into it (an order to wait, a walk that ends by the player: better end it before `KeepDistance` at a walk's speed) |
 
 | `Her` | |
 |---|---|
