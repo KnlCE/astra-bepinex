@@ -233,7 +233,7 @@ from.
 |---|---|
 | `Scale` | her size in this world (1 = her own height in metres) |
 | `MatchPlayerHeight` | her height as a fraction of `PlayerInfo.Height`; wins over `Scale` when the height is known |
-| `KeepDistance`, `FollowStart`, `TeleportDistance`, `MaxSpeed`, `RoamRadius` | how she follows (`RoamRadius`: how far she wanders while the player stands; 0 = never) |
+| `KeepDistance`, `FollowStart`, `TeleportDistance`, `MaxSpeed`, `RoamRadius` | how she follows (`RoamRadius`: how far she wanders while the player stands; 0 = never; `MaxSpeed` only lowers her run, `Gait.Top`) |
 | `GroundLayers` | comma-separated layer names she walks on and bumps into |
 | `GroundMask` | the same as a layer mask; wins over `GroundLayers` |
 | `DepthBias`, `DepthSoftness` | the depth test, in metres |
@@ -316,11 +316,17 @@ When the brain takes her over from another (the stock follower had her, or anoth
 start from `Gait.Moving(f)`, not `Standing`: the stride she is in, measured by the foundation from her
 own moves, so she carries on instead of stopping dead and setting off again. It is standing after a
 cut, a placement (a frame's jump the frame before did not make), a menu or a load, and after a frame in the
-air (`Her.Airborne`: a leap you fly her through hands her back standing); it is never faster than a run
-(3.5 units/s). The stock
+air (`Her.Airborne`: a leap you fly her through hands her back standing); it is never faster than her
+run (`Gait.Top`). The stock
 follower does the same when a brain hands her back (`f.Default.Step(f)` after frames it did not have):
 taken over walking your way, she goes on with you and slows in her stride into where she stops; walking
 away, she halts in her stride. To end a walk standing, `f.Halt(lookAt)` rather than `f.Hold(lookAt)`.
+
+Her gait never goes faster than her run, `Gait.Top`: 4 of her own metres a second at her size, at most
+`MaxSpeed`. Past it her run cannot keep up with her: the engine stretches her stride and drags her feet
+behind her. Whatever pace you give `Walk` or `Step`, she runs at `Gait.Top` at most, and a player who
+runs faster leaves her behind until she catches up. If your brain moves her itself, not by a gait (a
+straight step of its own, a fight's dash), move her no faster than `Gait.Top` either.
 
 `Step(want, dt)` takes the velocity she wants instead of a place; `ArriveSpeed(left)` is the speed
 to slow into a stop `left` on; `Stop()` stands her still at once (a teleport, a seat). Only the

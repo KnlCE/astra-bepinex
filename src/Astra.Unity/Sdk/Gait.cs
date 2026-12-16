@@ -29,6 +29,16 @@ namespace Astra.Sdk
         /// standing; her gait brings her to a halt a few centimetres on.</summary>
         public const float ArrivedWithin = 0.3f;
 
+        /// <summary>
+        /// Her top speed in this world now, units per second: her run at its fastest (4 of her own metres a
+        /// second) at her size, at most <see cref="FollowSettings.MaxSpeed"/>. Her gait never goes faster,
+        /// whatever pace you ask (<see cref="Step"/>, <see cref="Walk(Vector3, Vector3, float, float, bool)"/>):
+        /// a player who runs faster leaves her behind, and she catches up at it. A brain that moves her itself,
+        /// not by a gait, moves her no faster than this either. Why: catching up a sprinting player she ran at
+        /// 6.6 units/s, past what her run can be, and lunged with her feet dragged behind her.
+        /// </summary>
+        public static float Top => GaitLaw.Top;
+
         /// <summary>Where she is going: radians from +x toward +z.</summary>
         public float Heading;
         /// <summary>How fast, in units per second; never negative.</summary>
@@ -51,7 +61,7 @@ namespace Astra.Sdk
         /// it); she stands after a cut, a placement (a frame's jump the frame before did not make), and a
         /// menu, a pause or a load (a move over 0.25 s or 3 frames old), and after a frame in the air (a
         /// leap or a fall is not walked: <see cref="Her.Airborne"/>). The stride is never faster than
-        /// 1.25 × <see cref="FollowSettings.MaxSpeed"/>, nor than a run (3.5 units/s).
+        /// 1.25 × <see cref="FollowSettings.MaxSpeed"/>, nor than her run (<see cref="Top"/>).
         /// </summary>
         public static Gait Moving(FrameContext f)
         {

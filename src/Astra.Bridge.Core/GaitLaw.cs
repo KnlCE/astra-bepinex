@@ -32,12 +32,32 @@ namespace Astra.Bridge
         /// <summary>She slows into where she stops, gently, from this far ahead (units/s²).</summary>
         internal const float Arrive = 1.5f;
 
+        /// <summary>Her run at its fastest, in her own metres a second (units/s at her size 1): the engine's
+        /// sprint, 3.6 strides a second of 1.1 m (1.9 legs), still a run as a person's. Past it the engine plays
+        /// the clip faster only to 1.5×, then her stride stretches: at 6.3 (R.E.P.O., catching a sprinting
+        /// player up from behind) she lunged 2.4 legs a stride, her feet dragged behind her.</summary>
+        internal const float RunTop = 4f;
+
+        /// <summary>Her top speed in this world now, units/s (<see cref="TopFor"/>), set by the driver every
+        /// frame before a brain runs. No gait goes faster (<see cref="Step"/>, <see cref="Taken"/>), whoever
+        /// walks her; a brain that moves her itself goes no faster either (<c>Astra.Sdk.Gait.Top</c>).</summary>
+        internal static float Top = RunTop;
+
+        /// <summary>Her top speed at her size <paramref name="scale"/> (her run scales with her height: the
+        /// engine walks her in her own metres), at most the game's <paramref name="maxSpeed"/>. A size or a top
+        /// that is no number counts as none.</summary>
+        internal static float TopFor(float scale, float maxSpeed)
+        {
+            float top = RunTop * (scale > 0 && !float.IsInfinity(scale) ? scale : 1f);
+            return maxSpeed > 0 && maxSpeed < top ? maxSpeed : top;
+        }
+
         /// <summary>One step of her gait toward the velocity she wants (<paramref name="wantX"/>,
         /// <paramref name="wantZ"/>): her <paramref name="heading"/> (radians, from +x toward +z) turns at
         /// most Lateral / speed (TurnMax from a stand), she slows into a sharp turn, and her
         /// <paramref name="speed"/> changes at most Accel up and Brake down, that change
         /// (<paramref name="change"/>, units/s²) coming in at JerkUp / JerkDown — never past the speed
-        /// she wants on her way to it.</summary>
+        /// she wants on her way to it, nor past her run (<see cref="Top"/>).</summary>
         internal static void Step(ref float heading, ref float speed, ref float change, float wantX, float wantZ, float dt)
         {
             float wantMag = (float)Math.Sqrt(wantX * wantX + wantZ * wantZ);
@@ -49,7 +69,7 @@ namespace Astra.Bridge
                 float turn = Clamp(err, -rate, rate);
                 heading += turn;
                 err -= turn;
-                spWant = wantMag * Clamp((float)Math.Cos(err), 0, 1);
+                spWant = Math.Min(wantMag, Top) * Clamp((float)Math.Cos(err), 0, 1);
             }
             float aWant = Clamp((spWant - speed) / SpeedTau, -Brake, Math.Min(AccelTop, Accel + AccelPer * spWant));
             change += Clamp(aWant - change, -JerkDown * dt, JerkUp * dt);
@@ -101,10 +121,9 @@ namespace Astra.Bridge
         /// <summary>A stride taken over goes no faster than this many times her top speed (the stock
         /// follower's own ceiling, a little over MaxSpeed after a fast player)...</summary>
         internal const float TakeTop = 1.25f;
-        /// <summary>...nor than a run, units/s: what she carries on in from another's frames is a walk or a
-        /// run, which she halts from in a step or two (about 2 units from this). From 8.75 units/s (PEAK:
-        /// 1.25 × its MaxSpeed 7) she halted 9.7 units on, past the ledge she was meant to stand on.</summary>
-        internal const float TakeRun = 3.5f;
+        // ...nor than her run (Top): what she carries on in from another's frames is a walk or a run, which she
+        // halts from in a step or two (2.3 units from 4). From 8.75 units/s (PEAK: 1.25 × its MaxSpeed 7) she
+        // halted 9.7 units on, past the ledge she was meant to stand on.
         /// <summary>The two frames' moves of a stride agree within this, radians (45°): a frame that went
         /// another way than the one before was a placement, not a step.</summary>
         internal const float TakeAgree = (float)(Math.PI / 4);
@@ -121,7 +140,7 @@ namespace Astra.Bridge
         /// frame before it (<paramref name="beforeX"/>, <paramref name="beforeZ"/>; zero when that frame was
         /// not measured or was a cut). True with her <paramref name="heading"/> and <paramref name="speed"/>
         /// when the two agree within TakeAgree: the slower of them, at most TakeTop × <paramref name="top"/>
-        /// and at most TakeRun, headed the way the last one went. False (she stands) when either is under TakeFrom, the two
+        /// and at most her run (<see cref="Top"/>), headed the way the last one went. False (she stands) when either is under TakeFrom, the two
         /// part, or the last move is older than TakeWithinFrames frames
         /// (<paramref name="framesSince"/>: 1 is the frame just gone) or TakeWithinSeconds real seconds
         /// (<paramref name="secondsSince"/>). Why: whoever walked her, the brain after it started her from
@@ -142,7 +161,7 @@ namespace Astra.Bridge
             float cos = (lastX * beforeX + lastZ * beforeZ) / (last * before);
             if (!(cos >= (float)Math.Cos(TakeAgree))) return false;
             heading = (float)Math.Atan2(lastZ, lastX);
-            speed = Math.Min(Math.Min(last, before), Math.Min(TakeTop * top, TakeRun));
+            speed = Math.Min(Math.Min(last, before), Math.Min(TakeTop * top, Top));
             return true;
         }
 

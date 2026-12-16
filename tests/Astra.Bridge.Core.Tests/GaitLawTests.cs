@@ -148,7 +148,7 @@ public class GaitLawTests
         Assert.True(Take(12, 0, 12, 0, out _, out float speed, top: 2));
         Assert.Equal(GaitLaw.TakeTop * 2, speed, 4);
         Assert.True(Take(12, 0, 12, 0, out _, out speed, top: 7));
-        Assert.Equal(GaitLaw.TakeRun, speed, 4);
+        Assert.Equal(GaitLaw.Top, speed, 4);
         Assert.False(Take(float.NaN, 0, 3, 0, out _, out speed));
         Assert.False(Take(float.PositiveInfinity, 0, 3, 0, out _, out speed));
         Assert.False(Take(3, 0, 3, 0, out _, out speed, top: 0));
@@ -185,7 +185,7 @@ public class GaitLawTests
         Assert.Equal(0f, speed);
         // Had the air counted, she took over at the cap and halted from it...
         Assert.True(TakeAfterLeap(14, logTheAir: false, out speed));
-        Assert.Equal(GaitLaw.TakeRun, speed, 4);
+        Assert.Equal(GaitLaw.Top, speed, 4);
     }
 
     [Fact]
@@ -452,5 +452,80 @@ public class GaitLawTests
         Assert.Equal(0f, c);
         GaitLaw.Ahead(float.NaN, 0, 3, 0, keep, out c, out _);
         Assert.Equal(0f, c);
+    }
+
+    [Fact]
+    public void No_gait_goes_past_her_run_whatever_pace_a_brain_asks()
+    {
+        // A fight's pace (Valheim: 5), the game's MaxSpeed (7), a car's (10): she runs at her run at most.
+        foreach (float pace in new[] { 5f, 7f, 10f })
+        {
+            float heading = 0, speed = 0, change = 0, top = 0;
+            for (int i = 0; i < 600; i++)
+            {
+                GaitLaw.Step(ref heading, ref speed, ref change, pace, 0, Dt);
+                top = Math.Max(top, speed);
+            }
+            Assert.True(top <= GaitLaw.Top + 1e-4f, $"asked {pace}: ran {top}");
+            Assert.True(top >= GaitLaw.Top - 0.01f, $"asked {pace}: only {top}");
+        }
+        // Faster than it already (her size shrank under her): she eases down to it, never up.
+        float h = 0, sp = 6.6f, c = 0, was = sp;
+        for (int i = 0; i < 300; i++)
+        {
+            GaitLaw.Step(ref h, ref sp, ref c, 8, 0, Dt);
+            Assert.True(sp <= was + 1e-4f, $"from 6.6: up to {sp}");
+            was = sp;
+        }
+        Assert.True(sp <= GaitLaw.Top + 0.01f, $"from 6.6: {sp}");
+        // Her run scales with her height, and the game's top is the top when it is lower.
+        Assert.Equal(GaitLaw.RunTop, GaitLaw.TopFor(1, 7), 4);
+        Assert.Equal(GaitLaw.RunTop * 1.042f, GaitLaw.TopFor(1.042f, 7), 4);
+        Assert.Equal(3f, GaitLaw.TopFor(1.3f, 3), 4);
+        Assert.Equal(GaitLaw.RunTop, GaitLaw.TopFor(float.NaN, 7), 4);
+        Assert.Equal(GaitLaw.RunTop, GaitLaw.TopFor(0, 7), 4);
+        Assert.Equal(GaitLaw.RunTop, GaitLaw.TopFor(float.PositiveInfinity, float.NaN), 4);
+        Assert.Equal(GaitLaw.RunTop * 2, GaitLaw.TopFor(2, 0), 4);
+    }
+
+    [Fact]
+    public void After_a_sprinting_player_she_falls_behind_at_her_run_and_catches_up_at_it()
+    {
+        // You sprint off (R.E.P.O.: 5 units/s) for 6 s with her beside you, then stand. She goes at your pace and
+        // a catch-up behind her place (the follower's: up to 0.6 + 25 % of your pace + 0.06 per unit past 3, 2 at
+        // most), and once you stand walks up (1.2 + 0.35 per unit past 1, 3.8 at most) to 2.5 off.
+        const float run = 5f, keep = 2.5f;
+        float you = 0, her = 0, heading = 0, speed = 0, change = 0, top = 0, behindAtStop = 0, t = 0;
+        float caughtUpIn = -1;
+        for (int i = 0; i < 60 * 30; i++, t += Dt)
+        {
+            bool sprinting = t < 6;
+            if (sprinting) you += run * Dt;
+            float gap = you - her, want;
+            if (sprinting)
+            {
+                float most = Math.Min(2f, 0.6f + 0.25f * run + 0.06f * Math.Max(0, gap - 3f));
+                want = Math.Min(run + Math.Min(gap * 0.5f, most), GaitLaw.Top);
+                // As it was: never faster than MaxSpeed 7, or a little faster than you: 6.3 behind you.
+                if (gap > 3) Assert.True(Math.Max(7f, Math.Min(run + 1f, 8.75f)) >= 6.3f - 1e-3f
+                    && run + Math.Min(gap * 0.5f, most) >= 6.3f - 1e-3f);
+            }
+            else
+            {
+                if (behindAtStop == 0) behindAtStop = gap;
+                float left = gap - keep;
+                if (left <= 0.05f && caughtUpIn < 0) caughtUpIn = t - 6;
+                want = left <= 0 ? 0 : Math.Min(Math.Min(3.8f, 1.2f + Math.Max(0, left - 1f) * 0.35f), GaitLaw.ArriveSpeed(speed, left) + 0.3f);
+            }
+            GaitLaw.Step(ref heading, ref speed, ref change, want, 0, Dt);
+            her += speed * Dt;
+            top = Math.Max(top, speed);
+        }
+        TestContext.Current.TestOutputHelper?.WriteLine($"top {top:0.00}, {behindAtStop:0.0} behind when you stood, by you {caughtUpIn:0.0} s later");
+        Assert.True(top <= GaitLaw.Top + 1e-4f, $"ran {top}");
+        // She fell behind (a sprint is faster than her run)...
+        Assert.True(behindAtStop >= 4f, $"{behindAtStop} behind");
+        // ...and came up to you at a run's pace, not lost.
+        Assert.InRange(caughtUpIn, 0.5f, 8f);
     }
 }

@@ -397,6 +397,8 @@ namespace Astra.Unity
                 }
             }
 
+            // Her run at its fastest in this world (her size, the game's MaxSpeed): no gait goes faster.
+            GaitLaw.Top = GaitLaw.TopFor(scale, frame.Follow.MaxSpeed);
             var brain = integration?.Brain;
             if (brain == null || !Guarded("brain", () => { brain.Step(frame); Checked(her); return true; }, () => false)) follow.Step(frame);
             if (!Finite(her.Position) || !Finite(her.Facing) || (her.Up.HasValue && !Finite(her.Up.Value)))

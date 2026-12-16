@@ -15,7 +15,9 @@ namespace Astra.Unity
     /// to you (<see cref="FollowSettings.RoamRadius"/>);</item>
     /// <item>when you walk off, she comes along BESIDE you, on the side she is on, sometimes a little
     /// ahead, sometimes a little behind — never in your back, where a first-person player cannot see
-    /// her and a third-person camera looks through her; she paces you instead of chasing a point;</item>
+    /// her and a third-person camera looks through her; she paces you instead of chasing a point, never
+    /// faster than her run (<see cref="Gait.Top"/>): a player who runs faster leaves her behind until she
+    /// catches up;</item>
     /// <item>she never heads closer than <see cref="FollowSettings.KeepDistance"/> on her own: coming up to you as you
     /// stand she halts in time to stand at its edge, and her strolls go round it;</item>
     /// <item>she slides along walls, steps up and down, falls off ledges, and appears near you (in
@@ -49,8 +51,8 @@ namespace Astra.Unity
         /// <summary>You run off (units/s): she comes along at once, not only once you are FollowStart away.</summary>
         const float RunOff = 2.5f;
         /// <summary>Behind her place beside you she goes this much faster per unit — by at most
-        /// 0.6 + 25 % of your pace + 0.06 per unit past 3 (2 at most): a brisk walk after a walker, a
-        /// jog after a runner, never a sprint to your heels.</summary>
+        /// 0.6 + 25 % of your pace + 0.06 per unit past 3 (2 at most), never past her run (GaitLaw.Top): a
+        /// brisk walk after a walker, a jog after a runner, never a sprint to your heels.</summary>
         const float CatchUp = 0.5f, CatchUpBase = 0.6f, CatchUpPerPace = 0.25f, CatchUpPerUnit = 0.06f, CatchUpTop = 2f;
         /// <summary>You stopped: she walks up at 1.2, a little faster the further she is, a jog at most.</summary>
         const float WalkUp = 1.2f, WalkUpPerUnit = 0.35f, WalkUpTop = 3.8f;
@@ -422,7 +424,7 @@ namespace Astra.Unity
                     return Vector3.zero;
                 }
                 float left = away - stopAt;
-                float sp = Mathf.Min(WalkUpTop, WalkUp + Mathf.Max(0, left - 1f) * WalkUpPerUnit, s.MaxSpeed);
+                float sp = Mathf.Min(WalkUpTop, WalkUp + Mathf.Max(0, left - 1f) * WalkUpPerUnit, GaitLaw.Top);
                 return towardPlayer * Mathf.Min(sp, gait.ArriveSpeed(left) + 0.3f);
             }
             // You walk: she keeps her place beside you, on the side she is on (switching only once
@@ -442,9 +444,10 @@ namespace Astra.Unity
             float forward = Mathf.Max(0, eased + Mathf.Clamp(along * CatchUp, -0.4f * eased, most));
             float sideways = Mathf.Clamp(across * 0.8f, -Mathf.Max(0.8f, 0.5f * eased), Mathf.Max(0.8f, 0.5f * eased));
             var want = dir * forward + right * sideways;
-            // Never faster than her top speed — unless you are: then a little faster than you, so you
-            // do not leave her behind for good (a horse, a car: she is put near you in her puff).
-            return Vector3.ClampMagnitude(want, Mathf.Max(s.MaxSpeed, Mathf.Min(eased + 1f, s.MaxSpeed * 1.25f)));
+            // Never faster than her run (GaitLaw.Top), nor when you are: she falls behind and catches up at it,
+            // and far behind (a horse, a car) she is put near you in her puff. Not a little faster than you: after
+            // a sprinting player (R.E.P.O.: 4.6–5 units/s) that was 6.6, lunging, her feet dragged behind her.
+            return Vector3.ClampMagnitude(want, GaitLaw.Top);
         }
 
         void Idle(FrameContext f, float pace, float dt)
