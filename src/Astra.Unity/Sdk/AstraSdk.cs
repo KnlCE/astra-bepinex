@@ -102,7 +102,7 @@ namespace Astra.Sdk
         internal IPathHint PathHint;
         internal IDoorHint DoorHint;
         internal Func<Light> Sun;
-        internal float? LookFloor, LookCeiling;
+        internal float? LookFloor, LookCeiling, LookSlope;
         internal Func<Light, bool> LightsIgnored;
         internal readonly List<Action<FrameContext>> FrameHandlers = new List<Action<FrameContext>>();
         /// <summary>What this game sends: the foundation's measured two, then <see cref="DeclareParam"/>'s.</summary>
@@ -228,6 +228,25 @@ namespace Astra.Sdk
         {
             LookFloor = floor;
             LookCeiling = ceiling;
+            LookSlope = null;
+            return this;
+        }
+
+        /// <summary>
+        /// <see cref="UseLook(float, float)"/> with a straight line instead of the engine's curve:
+        /// between <paramref name="floor"/> and <paramref name="ceiling"/> her level is
+        /// <c>floor + slope · Y</c>, Y the luminance of the world's light where she stands. The curve
+        /// keeps a dark world's light near the floor bright on purpose (about six times dimmer at
+        /// night than by day where the world drops 25-fold); the line dims her as far as the game's
+        /// light drops, down to the floor — for a game whose nights are its own darkness. Pick the
+        /// slope so the day lands where the curve put it (Y 2.24 at 0.42 gives 0.99). An engine from
+        /// before <c>look.slope</c> is not sent it and keeps its curve (0.05..2.0).
+        /// </summary>
+        public GameIntegration UseLook(float floor, float ceiling, float slope)
+        {
+            LookFloor = floor;
+            LookCeiling = ceiling;
+            LookSlope = slope;
             return this;
         }
 

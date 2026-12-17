@@ -1,6 +1,6 @@
 # The Astra game bridge protocol
 
-> This page is synced from the engine's BRIDGE.md on 2026-12-13. The engine that implements the
+> This page is synced from the engine's BRIDGE.md on 2026-12-16. The engine that implements the
 > protocol (astra-avatar-engine) keeps the source of truth; `tools/check-protocol-sync.sh` compares
 > this copy with it whenever the engine is checked out beside this repository.
 
@@ -136,6 +136,7 @@ is refused (browsers are not allowed in); native clients do not send one.
 {"t":"wear","id":"mc/iron_helmet","tint":"#c0c0c0","at":{"pos":[0,0.01,0],"rot":[0,0,0],"scale":1.0}}
 {"t":"unwear","id":"mc/iron_helmet"}         // or {"t":"unwear","all":true}
 {"t":"outfit","name":"mc/iron_armor"}         // put on a pack's named set (§Wearing things)
+{"t":"touch","pos":[x,y,z],"r":0.08}        // what touches her this frame (§Touching her); {"t":"touch"} = nothing
 ```
 
 - **`hello`'s `client`** — a stable id for your mod (`<foundation>/<game>`, e.g. `astra-unity/PEAK`):
@@ -394,7 +395,15 @@ is refused (browsers are not allowed in); native clients do not send one.
     default 0.20; below 0.05 only once a live look found her nowhere black in a lit place: a
     wrong or partial light of yours then shows her black) and `ceiling` 0.8..2.0 (the brightest
     she approaches, default 1.40), as multiples of her albedo. Absent = the engine's. Set it only
-    where a live look at your game asks for it.
+    where a live look at your game asks for it. Between the floor and the ceiling her level follows
+    a curve that keeps a dark world's light near the floor bright on purpose (she stays readable
+    anywhere): about six times dimmer at night than by day where your world drops 25-fold.
+    **`slope`** (optional, 0.05..2.0; only to an engine whose `caps` has `look.slope`) asks for a
+    straight line instead: her level is `floor + slope · Y`, Y the luminance of the world's light
+    where she stands, and stops at the ceiling — so your night dims her as far as your light drops,
+    down to the floor. Pick it so your day lands where the curve put it (Y 2.24 at 0.42 gives 0.99;
+    the curve gave 0.98 there). An engine without the word reads only `floor` and `ceiling` and
+    keeps its curve.
   - **`fog`** (optional) — the haze YOUR picture composites AFTER hers, which hers never sees
     otherwise (a crisp cut-out in grey haze): `{"color":[r,g,b], "mode":"exp"|"exp2"|"linear",
     "density", "start", "end"}`. `color` is LINEAR RGB, 0..16, what the fog itself looks like. At a
@@ -402,8 +411,10 @@ is refused (browsers are not allowed in); native clients do not send one.
     comes out as exactly that colour, so a far plane at your fog's end cuts her off unseen. At the
     default floor (0.20) and above it is put on her scale the same way her light is (a dark fog
     does not make her a black hole, a bright one does not blow her out), and between the two a
-    blend. `mode` picks which of `density` (`"exp"`/`"exp2"`, per metre)
-    or `start`/`end` (`"linear"`, metres, `end` > `start` ≥ 0) it reads; an unknown mode is refused.
+    blend. Either way it is never brighter than her own light: a daylight fog in a dark room is
+    dark on her, as it would be on a wall there. `mode` picks which of `density`
+    (`"exp"`/`"exp2"`, per metre) or `start`/`end` (`"linear"`, metres, `end` > `start` ≥ 0) it
+    reads; an unknown mode is refused.
     Absent = no fog. A `fog` alone is still a `light` message (it lights her with nothing new, hazes
     her with something), never a message that is `is_whole`'s kind of whole. `WGPU_WORLD_FOG=off`
     turns it off for a live A/B. Send it only when the hello reply's `caps` lists `light.fog` — an
@@ -452,7 +463,7 @@ is refused (browsers are not allowed in); native clients do not send one.
 ### Engine → game
 
 ```json
-{"t":"hello","v":1,"engine":"astra-avatar-engine","ver":"0.2.0","shm":"/dev/shm/astra-frame","maxW":2560,"maxH":1440,"views":8,"caps":["views","caster","crop","light","light.fog","params","cues","game-level","hello.params","warn","lenient","capture","capture-live","want","bones","wear","time","ground","carrier"],"inbox":"/home/u/.config/astra/companion/pack/inbox/capture/astra.peak","bones":["rightHand"],"bones_rev":1}
+{"t":"hello","v":1,"engine":"astra-avatar-engine","ver":"0.2.0","shm":"/dev/shm/astra-frame","maxW":2560,"maxH":1440,"views":8,"caps":["views","caster","crop","light","light.fog","params","cues","game-level","hello.params","warn","lenient","capture","capture-live","want","bones","wear","time","ground","carrier","touch"],"inbox":"/home/u/.config/astra/companion/pack/inbox/capture/astra.peak","bones":["rightHand"],"bones_rev":1}
 {"t":"error","msg":"\"fovY\" 0.5 is outside 1..=179 degrees"}
 {"t":"warn","code":"param_undeclared","name":"climbing"}
 {"t":"warn","code":"bone_unknown","name":"sword","why":"not a VRM humanoid bone name (\"rightHand\", \"head\", …): it is not streamed"}
@@ -509,6 +520,7 @@ as an empty list. The words today:
 | `crop` | `hello.crop` = `true` (her rectangle only, flag 128) |
 | `light` | the `light` message's fields BEFORE fog: `sun`, `ambient`, `ambientCube`, `ambientSrc`, `open`, `lamps`, `suns`, `look` |
 | `light.fog` | `light.fog` — the game's haze on her |
+| `look.slope` | `light.look.slope` — a straight line for her light instead of the band's curve |
 | `params` | `param`, and `avatar.params` |
 | `cues` | `play` / `trigger` / `resume` |
 | `game-level` | `hello.game` / `foundation` / `integration` — Astra shows the owner which game holds her |
@@ -523,9 +535,47 @@ as an empty list. The words today:
 | `time` | the `time` message — her body follows how fast your world runs |
 | `ground` | `avatar.ground` — the ground under each of her feet; her legs set her feet on it |
 | `carrier` | `avatar.carrier` and `avatar.cut` — what she stands on and moves with (her hair and clothes feel her motion relative to it), and a move that is no motion |
+| `touch` | the `touch` message — what touches her (a hand on her head): her head gives under it (§Touching her) |
 
 A new optional message or field gets its own word in the engine release that acts on it — the
 game's fog is `light.fog`.
+
+### Touching her
+
+A game can tell her what TOUCHES her — the player's hand on her head, stroking it — and she feels
+it the way she feels the owner's mouse on the desktop: her head gives the way the hand goes and
+springs back, ringing a little, and her hair swings with it. Send it only when the hello reply's
+`caps` lists `touch`.
+
+```json
+{"t":"touch","pos":[x,y,z],"r":0.08}
+{"t":"touch"}
+```
+
+- **Every frame while something touches her**, sent BEFORE that frame's `cam` (a camera commits
+  the frame: a touch after it lands a frame late). `pos` is where the touching thing is, in the
+  same world as `cam.pos` and `avatar.pos` (the palm, or the hand's bone); **`r`** (optional,
+  metres, 0–0.5, default 0.02) is its size as a sphere — about 0.08 for a hand around its wrist
+  bone. It counts while that sphere reaches her head: a sphere about her head's size, its centre a
+  head's radius above her head bone (the middle of her skull), turning with her head. Once on, it
+  may stray a quarter of that radius past it before it has left, so a hand at the edge does not come
+  and go every frame.
+- **`{"t":"touch"}`** (or `"pos":null`) when nothing touches her any more. A touch that stops
+  arriving for a quarter of a second has stopped too: like a camera, a touch may be dropped when
+  her engine is busy, and a game that crashes leaves no hand on her.
+- **A raw fact; what it means is hers.** It is read as the desktop's pointer over her head is
+  read, but as CONTACT and against her head: a touch that moves on her head strokes it, however
+  slowly, a single pass included, and one resting there does not — nor one that rides on her head
+  as she moves (a hand IK'd to her head bone), which her own motion under it would otherwise
+  stroke and push further. Her graph gets `head_stroke_start` /
+  `head_stroke_end` by itself — the end when the hand lifts off, stops on her, or stops arriving
+  — so **do not cue those tokens yourself**: the touch is the whole of it, and a cued start has
+  no one to end it if your game goes away. Its speed across her head drives her pack's `[recoil]`
+  while an effect that has one shows (the built-in pack's `petted`, which `head_stroke_start`
+  brings on), with the row's `touch_gain` / `touch_max` (`docs/config-manifest.md`): a hand rests
+  on her and strokes slowly, so it pushes more per unit of speed than a hovering mouse. A row with
+  `touch_follow` moves her head by where the hand IS on it instead (its sway about where it rests),
+  a calmer give that keeps in step with a hand stroking slowly.
 
 ### Wearing things
 

@@ -245,7 +245,7 @@ namespace Astra.Unity
                           (ambientSrc != "local" ? $", open {openShare:0.##}" : "") + ")" +
                           $", {lamps.Count} lamp(s) of {candidates.Count}" +
                           (held > 0 ? $" ({held} held)" : "") +
-                          (look.HasValue ? $", look {look.Value.Floor:0.##}..{look.Value.Ceiling:0.##}" : "") +
+                          (look.HasValue ? $", look {look.Value.Floor:0.##}..{look.Value.Ceiling:0.##}" + (look.Value.Slope is double sl ? $" slope {sl:0.##}" : "") : "") +
                           (fog.HasValue ? $", fog {fog.Value.Mode} " +
                               (fog.Value.Mode == "linear" ? $"{fog.Value.Start:0.#}..{fog.Value.End:0.#}m" : $"density {fog.Value.Density:0.###}") +
                               $" colour {fog.Value.Color.X:0.####}/{fog.Value.Color.Y:0.####}/{fog.Value.Color.Z:0.####}" : "") +
