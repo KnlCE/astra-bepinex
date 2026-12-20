@@ -171,7 +171,7 @@ namespace Astra.Bridge
         /// permission"): raised on the main thread, once, when <see cref="Acts"/> stops being true — the
         /// user switched "She may act in the game" off (<c>acts_off</c>), Astra ended the session
         /// (<c>ended</c>), the connection dropped (<c>dropped</c>; a resume does not start the work again),
-        /// Link stopped for good with no new token (<c>stopped</c>), or the connection was closed
+        /// Link went off until Astra writes a new link file (<c>stopped</c>), or the connection was closed
         /// (<c>closed</c>). Switched off and on again between two frames, it still fires. The game's own reasons (another player joined, the
         /// player died or left the world) are the integration's to act on.
         /// </summary>
@@ -188,8 +188,12 @@ namespace Astra.Bridge
         /// in Astra): stop at once what is no longer granted. On the main thread.</summary>
         public event Action<LinkGrants> GrantsChanged;
 
-        /// <summary>Astra ended Link for this game for good, with its reason (<c>withdrawn</c>,
-        /// <c>stopped</c>, <c>replaced</c>, <c>game_exited</c>, <c>catalogue_stale</c>). On the main thread.</summary>
+        /// <summary>Astra ended this game's session, with its reason (<c>withdrawn</c>, <c>stopped</c>,
+        /// <c>replaced</c>, <c>game_exited</c>, <c>catalogue_stale</c>). On the main thread. Link is off until
+        /// Astra writes a new link file for this game — a new Play, or Astra started again while the game
+        /// runs — and the connection takes that file on its own: <see cref="GrantsChanged"/> then says the
+        /// new session. Nothing of the integration's needs doing again. After <c>replaced</c> another
+        /// connection holds the session (a second copy of the game), and Link stays off here for good.</summary>
         public event Action<string> Ended;
 
         // ---- the foundation's side --------------------------------------------------------------------
