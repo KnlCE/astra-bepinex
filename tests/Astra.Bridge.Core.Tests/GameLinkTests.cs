@@ -34,7 +34,7 @@ public class GameLinkTests : IDisposable
 
     static readonly LinkClient.Timings Fast = new LinkClient.Timings
     {
-        RetryMinMs = 20, RetryMaxMs = 200, WelcomeWithinMs = 1500, KeeperMs = 20, ConnectTimeoutMs = 1000,
+        RetryMinMs = 20, RetryMaxMs = 200, WelcomeWithinMs = 1500, KeeperMs = 20, ConnectTimeoutMs = 1000, WatchFileMs = 20,
     };
 
     GameLink Link()
@@ -44,12 +44,20 @@ public class GameLinkTests : IDisposable
         return l;
     }
 
-    LinkClient Client(bool write = true)
+    /// <summary>Write the link file as the launcher does: whole, by a rename over the old one.</summary>
+    void WriteFile(string token = Token)
     {
         long ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        if (write) File.WriteAllText(Path.Combine(dir, LinkFile.FileName),
-            "{\"schema\":1,\"url\":\"ws://127.0.0.1:" + mock.Port + "/link\",\"token\":\"" + Token + "\",\"integration\":\"" + Id + "\"," +
+        string path = Path.Combine(dir, LinkFile.FileName);
+        File.WriteAllText(path + ".tmp",
+            "{\"schema\":1,\"url\":\"ws://127.0.0.1:" + mock.Port + "/link\",\"token\":\"" + token + "\",\"integration\":\"" + Id + "\"," +
             "\"game\":\"892970\",\"issued_unix_ms\":" + ms + ",\"expires_unix_ms\":" + (ms + 600_000) + "}");
+        File.Move(path + ".tmp", path, true);
+    }
+
+    LinkClient Client(bool write = true)
+    {
+        if (write) WriteFile();
         var c = LinkClient.TryCreate(dir, Id, "tests/1.0", out var why, Fast, () => now, env: _ => null);
         Assert.True(c != null, why);
         clients.Add(c);
@@ -205,6 +213,43 @@ public class GameLinkTests : IDisposable
         Assert.Equal("withdrawn", ended);
         Assert.False(l.Live);
         Assert.Same(LinkGrants.None, l.Grants);
+    }
+
+    [Fact]
+    public async Task Astra_started_again_mid_game_gives_the_same_integration_a_new_session()
+    {
+        var l = Link();
+        var grants = new List<LinkGrants>();
+        var stops = new List<string>();
+        string ended = null;
+        int frames = 0;
+        l.GrantsChanged += g => grants.Add(g);
+        l.StopWork += why => stops.Add(why);
+        l.Ended += r => ended = r;
+        l.OnFrame(() => frames++);
+        l.Attach(Client());
+        var peer = await Session(l, LinkClientTests.Welcome("r1", acts: true));
+        Assert.True(l.Acts);
+
+        await peer.Send("{\"t\":\"end\",\"reason\":\"stopped\"}"); // Astra quits while the game runs
+        PumpUntil(l, () => ended != null, "Ended");
+        Assert.Equal(new[] { "ended" }, stops);
+        int before = frames;
+        l.Pump();
+        Assert.Equal(before, frames); // nothing of hers runs while Link is off
+        Assert.False(l.Acts);
+
+        WriteFile("minted-by-astra-started-again");
+        var again = await mock.Accept();
+        Assert.NotNull(again);
+        Assert.Equal("minted-by-astra-started-again", (await again.Next())["token"]);
+        int told = grants.Count;
+        await again.Send(LinkClientTests.Welcome("r2", acts: true));
+        PumpUntil(l, () => l.Live && grants.Count > told, "the new session told");
+        Assert.True(l.Acts);
+        l.Pump();
+        Assert.True(frames > before);
+        Assert.Equal(new[] { "ended" }, stops);
     }
 
     /// <summary>The next message the peer reads, the link pumped meanwhile (calls and flushes run in Pump).</summary>

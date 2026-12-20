@@ -543,7 +543,9 @@ astra.Link.OnFrame(() =>
 - **Quiet** says the game is in a menu, a cutscene or paused, and Astra does not speak on her own
   meanwhile. Set it every frame if that is easier: only a change is sent.
 - **`GrantsChanged`** fires when a session starts and whenever the user flips a switch: stop at once
-  what is no longer granted. **`Ended`** fires when Astra ends Link for good.
+  what is no longer granted. **`Ended`** fires when Astra ends the session: stop her work and lift
+  her orders. Link comes back on its own if Astra writes a new link file for the game (a new Play, or
+  Astra started again while the game runs), and `GrantsChanged` then says the new session.
 - Hiding her (the toggle key, `General.Enabled`) does not close Link. Astra's switches decide it.
 - What you hand `Link` never switches your integration off: a tool that throws answers `failed`, a
   `Link.OnFrame` handler that throws is switched off, and each is said once in the log with its

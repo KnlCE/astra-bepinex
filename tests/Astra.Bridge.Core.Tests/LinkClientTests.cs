@@ -36,15 +36,18 @@ public class LinkClientTests : IDisposable
 
     static readonly LinkClient.Timings Fast = new LinkClient.Timings
     {
-        RetryMinMs = 20, RetryMaxMs = 200, WelcomeWithinMs = 1500, KeeperMs = 20, ConnectTimeoutMs = 1000,
+        RetryMinMs = 20, RetryMaxMs = 200, WelcomeWithinMs = 1500, KeeperMs = 20, ConnectTimeoutMs = 1000, WatchFileMs = 20,
     };
 
+    /// <summary>Write the link file as the launcher does: whole, by a rename over the old one.</summary>
     void WriteFile(string token = Token, long expiresIn = 600_000, int port = 0)
     {
         long ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        File.WriteAllText(Path.Combine(dir, LinkFile.FileName),
+        string path = Path.Combine(dir, LinkFile.FileName);
+        File.WriteAllText(path + ".tmp",
             "{\"schema\":1,\"url\":\"ws://127.0.0.1:" + (port != 0 ? port : mock.Port) + "/link\",\"token\":\"" + token + "\",\"integration\":\"" + Id + "\"," +
             "\"game\":\"892970\",\"issued_unix_ms\":" + ms + ",\"expires_unix_ms\":" + (ms + expiresIn) + "}");
+        File.Move(path + ".tmp", path, true);
     }
 
     LinkClient Client(LinkClient.Timings timings = null, bool write = true)
@@ -318,19 +321,25 @@ public class LinkClientTests : IDisposable
     }
 
     [Fact]
-    public async Task End_stops_it_for_good()
+    public async Task End_turns_Link_off_until_Astra_writes_a_new_link_file()
     {
         using var c = Client();
-        string reason = null;
-        c.Ended += r => reason = r;
+        var reasons = new List<string>();
+        c.Ended += r => reasons.Add(r);
         c.Start();
         var peer = await Session(c, Welcome("r1"));
-        await peer.Send("{\"t\":\"end\",\"reason\":\"game_exited\"}");
-        PumpUntil(c, () => reason != null, "Ended");
-        Assert.Equal("game_exited", reason);
+        await peer.Send("{\"t\":\"end\",\"reason\":\"stopped\"}"); // Astra quitting says this too
+        PumpUntil(c, () => reasons.Count > 0, "Ended");
+        Assert.Equal(new[] { "stopped" }, reasons);
         Assert.True(c.Over);
         Assert.False(c.Live);
-        Assert.Null(await mock.Accept(400)); // no reconnect
+        Assert.Null(await mock.Accept(400)); // the file holds the spent token: no reconnect, no resume
+        lock (log) Assert.Contains(log, l => l.Contains("until Astra writes a new link file"));
+
+        WriteFile(token: "minted-by-astra-started-again"); // it writes one for the game still running
+        await Session(c, Welcome("r2"), expectToken: "minted-by-astra-started-again");
+        Assert.False(c.Over);
+        Assert.Equal(new[] { "stopped" }, reasons);
     }
 
     [Fact]
@@ -348,22 +357,45 @@ public class LinkClientTests : IDisposable
     }
 
     [Fact]
-    public async Task A_resume_the_daemon_no_longer_knows_falls_back_to_the_file_and_stops_on_a_spent_token()
+    public async Task A_resume_the_daemon_no_longer_knows_falls_back_to_the_file_and_waits_on_a_spent_token()
     {
-        var t = new LinkClient.Timings { RetryMinMs = 10, RetryMaxMs = 40, WelcomeWithinMs = 1500, KeeperMs = 20, ResumeTries = 2 };
+        var t = new LinkClient.Timings { RetryMinMs = 10, RetryMaxMs = 40, WelcomeWithinMs = 1500, KeeperMs = 20, ResumeTries = 2, WatchFileMs = 20 };
         using var c = Client(t);
         c.Start();
         var peer = await Session(c, Welcome("r1"));
-        await peer.Close(); // the daemon restarted: it knows no resume, and no new Play wrote a new token
+        await peer.Close(); // the daemon restarted: it knows no resume, and no new token is written yet
         for (int i = 0; i < 2; i++)
         {
             var p = await mock.Accept();
             Assert.Equal("r1", (await p.Next())["resume"]);
             await p.Close();
         }
-        PumpUntil(c, () => c.Over, "the client to give up");
+        PumpUntil(c, () => c.Over, "the client to wait for a new link file");
         Assert.Null(await mock.Accept(300));
-        lock (log) Assert.Contains(log, l => l.Contains("next Play"));
+        lock (log) Assert.Contains(log, l => l.Contains("until Astra writes a new link file"));
+    }
+
+    [Fact]
+    public async Task A_daemon_restarted_mid_game_is_found_again_by_the_link_file_it_rewrites()
+    {
+        var t = new LinkClient.Timings { RetryMinMs = 10, RetryMaxMs = 40, WelcomeWithinMs = 1500, KeeperMs = 20, ConnectTimeoutMs = 200, ResumeTries = 2, WatchFileMs = 20 };
+        using var c = Client(t);
+        c.Start();
+        var peer = await Session(c, Welcome("r1"));
+        await peer.Close();
+        mock.Dispose(); // the daemon crashed, and its port went with it
+        PumpUntil(c, () => c.Over, "the client to wait for a new link file");
+
+        using var restarted = new Mock(); // started again, on another port
+        WriteFile(token: "minted-again", port: restarted.Port);
+        var p = await restarted.Accept();
+        Assert.NotNull(p);
+        var hello = await p.Next();
+        Assert.Equal("minted-again", hello["token"]);
+        Assert.False(hello.ContainsKey("resume")); // the old resume died with the old daemon
+        await p.Send(Welcome("r2"));
+        PumpUntil(c, () => c.Live, "the new session");
+        Assert.False(c.Over);
     }
 
     [Fact]
@@ -445,7 +477,7 @@ public class LinkClientTests : IDisposable
     }
 
     [Fact]
-    public async Task A_hello_refused_not_granted_spends_the_token_and_stops()
+    public async Task A_hello_refused_not_granted_spends_the_token_and_never_sends_it_again()
     {
         using var c = Client();
         c.Start();
@@ -455,21 +487,26 @@ public class LinkClientTests : IDisposable
         await peer.Close();
         PumpUntil(c, () => c.Over, "the client to stop");
         Assert.Null(await mock.Accept(300));
-        lock (log) Assert.Contains(log, l => l.Contains("next Play"));
+        lock (log) Assert.Contains(log, l => l.Contains("until Astra writes a new link file"));
+        WriteFile(); // written again, the same token: still spent
+        Assert.Null(await mock.Accept(400));
+        Assert.True(c.Over);
     }
 
     [Fact]
-    public void A_link_nobody_answers_stops_when_its_file_expires()
+    public async Task A_link_nobody_answers_goes_off_when_its_file_expires_and_a_new_file_brings_it_back()
     {
         var l = new TcpListener(IPAddress.Loopback, 0);
         l.Start();
         int closed = ((IPEndPoint)l.LocalEndpoint).Port;
         l.Stop();
         WriteFile(expiresIn: 400, port: closed);
-        using var c = Client(new LinkClient.Timings { RetryMinMs = 20, RetryMaxMs = 50, ConnectTimeoutMs = 200, KeeperMs = 20 }, write: false);
+        using var c = Client(new LinkClient.Timings { RetryMinMs = 20, RetryMaxMs = 50, ConnectTimeoutMs = 200, KeeperMs = 20, WatchFileMs = 20 }, write: false);
         c.Start();
         PumpUntil(c, () => c.Over, "the client to stop at expiry");
         lock (log) Assert.Contains(log, l2 => l2.Contains("expired"));
+        WriteFile(token: "a-token-of-a-new-play");
+        await Session(c, Welcome("r1"), expectToken: "a-token-of-a-new-play");
     }
 
     [Fact]

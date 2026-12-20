@@ -16,9 +16,11 @@ namespace Astra.Bridge
     /// bridge (<see cref="BridgeLink"/>), which only draws her: nothing of this channel ever goes there.
     /// <para><b>Off unless Astra says otherwise.</b> It runs only from a link file (<see cref="LinkFile"/>),
     /// which Astra writes on Play for a game integration from the signed catalogue. Without one there is
-    /// no client at all (<see cref="TryCreate"/> returns null), and once a session cannot go on (the game
-    /// was stopped, the integration withdrawn, the token spent and not resumable) it stops for good,
-    /// quietly. Whatever the user has not switched on is not sent.</para>
+    /// no client at all (<see cref="TryCreate"/> returns null). Once a session cannot go on (Astra ended
+    /// it, the token is spent and not resumable, the file expired unanswered) it is off until Astra
+    /// writes a new link file for this game — a new Play, or Astra started again while the game runs —
+    /// and until then it only looks at that file's time and length (<see cref="Over"/>). Whatever the
+    /// user has not switched on is not sent.</para>
     /// <para><b>Threads.</b> A background thread owns the socket's receive side, a second one pings and
     /// notices silence. The game's main thread calls <see cref="Pump"/> once a frame: tool calls run
     /// there, and the events it raises (<see cref="GrantsChanged"/>, <see cref="Ended"/>) are raised
@@ -77,6 +79,9 @@ namespace Astra.Bridge
             public int RetryMaxMs = 30000;
             /// <summary>Refused resumes in a row before the link file is read again for a new token.</summary>
             public int ResumeTries = 3;
+            /// <summary>While Link is off waiting for a new link file, how often the file's time and length
+            /// are looked at (it is opened only when they changed).</summary>
+            public int WatchFileMs = 2000;
             /// <summary>How often the keeper thread looks.</summary>
             public int KeeperMs = 250;
         }
@@ -92,9 +97,13 @@ namespace Astra.Bridge
         Thread thread, keeper;
 
         LinkFile file;
+        // The link file as it was when last read (its path, write time and length), taken before the
+        // read: one replaced after that read is read again (TakeNewFile).
+        string fileStamp;
         volatile WebSocketClient ws;
         volatile bool live;
-        volatile bool over;
+        // No session can be had until Astra writes a new link file for this game (Wait, TakeNewFile).
+        volatile bool waiting;
         volatile LinkGrants grants = LinkGrants.None;
         volatile string resume;
         volatile string spentToken;
@@ -144,8 +153,10 @@ namespace Astra.Bridge
         /// is granted (a switch on the game's row): stop what is no longer granted at once.</summary>
         public event Action<LinkGrants> GrantsChanged;
 
-        /// <summary>Raised in <see cref="Pump"/> when Astra ends the session for good (<c>end</c>), with its
-        /// reason: <c>withdrawn</c>, <c>stopped</c>, <c>replaced</c>, <c>game_exited</c>, <c>catalogue_stale</c>.</summary>
+        /// <summary>Raised in <see cref="Pump"/> when Astra ends the session (<c>end</c>), with its reason:
+        /// <c>withdrawn</c>, <c>stopped</c>, <c>replaced</c>, <c>game_exited</c>, <c>catalogue_stale</c>. Link
+        /// is then off until Astra writes a new link file for this game (<see cref="Over"/>); the session
+        /// that new file brings is a new one (<see cref="GrantsChanged"/>).</summary>
         public event Action<string> Ended;
 
         LinkClient(LinkFile file, string profileDir, string integration, string client, Timings timings, Func<double> clock, Func<long> unixMs, Func<string, string> env)
@@ -209,8 +220,11 @@ namespace Astra.Bridge
         /// <summary>What is granted now (<see cref="LinkGrants.None"/> while no session is live).</summary>
         public LinkGrants Grants => live ? grants : LinkGrants.None;
 
-        /// <summary>The session ended for good, or no session can be had: the client does nothing more.</summary>
-        public bool Over => over;
+        /// <summary>No session can be had now: Astra ended it, or its token is spent and cannot be
+        /// resumed, or the link file expired unanswered — until Astra writes a new link file for this game
+        /// (a new Play, or Astra started again while the game runs), which the client takes on its own and
+        /// this is false again; or the client was closed (<see cref="Dispose"/>), for good.</summary>
+        public bool Over => waiting || Stopped;
 
         /// <summary>The daemon's key for this game, from the link file (null when it named none).</summary>
         public string Game => file?.Game;
@@ -241,7 +255,8 @@ namespace Astra.Bridge
         /// <summary>Tool calls that arrived and wait for <see cref="Pump"/>.</summary>
         public int PendingCalls => Volatile.Read(ref pendingCalls);
 
-        bool Stopped => over || stopping.WaitOne(0);
+        /// <summary>Closed (<see cref="Dispose"/>): nothing ever again.</summary>
+        bool Stopped => stopping.WaitOne(0);
 
         /// <summary>Answer the tool the integration declared as <paramref name="name"/> with
         /// <paramref name="handler"/>, called on the main thread in <see cref="Pump"/>. A second handler for
@@ -582,6 +597,19 @@ namespace Astra.Bridge
             int failures = 0, resumeRefusals = 0;
             while (!Stopped)
             {
+                if (waiting)
+                {
+                    // Off until Astra writes a new link file for this game: a new Play, or Astra started
+                    // again while the game runs (it writes one for a game it had linked, by the same
+                    // path). Only the file's time and length are looked at until they change.
+                    if (!TakeNewFile())
+                    {
+                        stopping.WaitOne(Math.Max(10, timings.WatchFileMs));
+                        continue;
+                    }
+                    failures = 0;
+                    resumeRefusals = 0;
+                }
                 WebSocketClient socket = null;
                 bool welcomed = false;
                 string resumeWith = null;
@@ -593,22 +621,22 @@ namespace Astra.Bridge
                     {
                         // No session yet, or it cannot be resumed: the file's token. The file is read
                         // again only for a NEW one, once ours is spent (a hello refused not_granted, a
-                        // resume refused): a new Play writes a new token, and may name a new port. Never
-                        // on every retry: each read opens and closes it at once (LinkFile.Read), and on a
-                        // file system without POSIX renames (FAT32, exFAT) the launcher cannot replace a
-                        // file that is open at that moment, so Play would fail.
+                        // resume refused): a new Play, or Astra restarted, writes a new token, and may
+                        // name a new port. Never on every retry: each read opens and closes it at once
+                        // (LinkFile.Read), and on a file system without POSIX renames (FAT32, exFAT) the
+                        // launcher cannot replace a file that is open at that moment, so Play would fail.
                         if (file == null || file.Token == spentToken) file = Reread() ?? file;
                         if (file == null || file.Token == spentToken)
                         {
-                            Stop(spentToken == null
-                                ? "Astra Link: no usable link file; Link is off"
-                                : "Astra Link: the session cannot be resumed and the link file holds no new token; Link is off until the next Play");
-                            break;
+                            Wait(spentToken == null
+                                ? "Astra Link: no usable link file"
+                                : "Astra Link: the session cannot be resumed and the link file holds no new token");
+                            continue;
                         }
                         if (unixMs() >= file.ExpiresUnixMs)
                         {
-                            Stop("Astra Link: the link file expired before Astra answered; Link is off until the next Play");
-                            break;
+                            Wait("Astra Link: the link file expired before Astra answered");
+                            continue;
                         }
                         token = file.Token;
                     }
@@ -632,10 +660,10 @@ namespace Astra.Bridge
                         {
                             SayOnce("conn:handle", $"Astra Link: a message could not be handled ({e.GetType().Name}: {e.Message})");
                         }
-                        if (Stopped) break;
+                        if (Stopped || waiting) break; // closed, or Astra ended the session
                     }
                     welcomed = Session != startSession;
-                    if (!Stopped) State(welcomed ? "Astra Link: the session dropped; resuming" : "Astra Link: Astra closed the connection before answering hello");
+                    if (!Stopped && !waiting) State(welcomed ? "Astra Link: the session dropped; resuming" : "Astra Link: Astra closed the connection before answering hello");
                 }
                 catch (IOException e)
                 {
@@ -699,7 +727,7 @@ namespace Astra.Bridge
             {
                 case "welcome":
                 {
-                    if (Stopped || live) return;
+                    if (Stopped || waiting || live) return;
                     if (!(m.TryGetValue("resume", out var r) && r is string rs && rs.Length > 0)) return;
                     if (tokenUsed != null) spentToken = tokenUsed;
                     resume = rs;
@@ -740,11 +768,14 @@ namespace Astra.Bridge
                 }
                 case "end":
                 {
+                    // Neither its resume nor its token is taken again. Astra shutting down says this too
+                    // (stopped), and started again it writes a new link file for a game it had linked.
                     string reason = m.TryGetValue("reason", out var why) ? why as string : null;
-                    over = true;
+                    resume = null;
+                    waiting = true;
                     EndLive("ended");
                     inbox.Enqueue(new Inbound { Kind = InKind.Ended, Text = reason });
-                    Log?.Invoke($"Astra Link: Astra ended the session ({reason ?? "no reason"}); Link is off until the next Play");
+                    Log?.Invoke($"Astra Link: Astra ended the session ({reason ?? "no reason"}); " + OffUntil);
                     return;
                 }
                 case "error":
@@ -789,7 +820,7 @@ namespace Astra.Bridge
         /// answered in time: the receive side then returns and the session resumes.</summary>
         void Keep()
         {
-            while (!stopping.WaitOne(timings.KeeperMs) && !over)
+            while (!stopping.WaitOne(timings.KeeperMs))
             {
                 try
                 {
@@ -827,14 +858,64 @@ namespace Astra.Bridge
         LinkFile Reread()
         {
             string path = LinkFile.Locate(profileDir, env);
+            fileStamp = Stamp(path); // before the read: a file replaced after it differs and is read again
             return path == null ? null : LinkFile.Read(path, integration, unixMs(), out _);
         }
 
-        void Stop(string line)
+        const string OffUntil = "Link is off until Astra writes a new link file (a new Play, or Astra started again while the game runs)";
+
+        /// <summary>No session can be had until Astra writes a new link file for this game: said once,
+        /// and from now on <see cref="Run"/> only watches that file (<see cref="TakeNewFile"/>).</summary>
+        void Wait(string line)
         {
-            over = true;
+            resume = null;
+            waiting = true;
             EndLive("stopped");
-            Log?.Invoke(line);
+            Log?.Invoke(line + "; " + OffUntil);
+        }
+
+        /// <summary>While <see cref="Wait"/>ing: take the link file when it changed since it was last read
+        /// and holds a token not spent yet, for this integration, unexpired. The file is opened only when
+        /// its path, write time or length changed (each read opens it, and on FAT32 or exFAT the launcher
+        /// cannot replace a file open at that moment).</summary>
+        bool TakeNewFile()
+        {
+            string path = LinkFile.Locate(profileDir, env);
+            string stamp = Stamp(path);
+            if (stamp == null || stamp == fileStamp)
+            {
+                fileStamp = stamp; // gone: the next file at that path is new, whatever its time
+                return false;
+            }
+            fileStamp = stamp;
+            var f = LinkFile.Read(path, integration, unixMs(), out string why);
+            if (f == null)
+            {
+                if (why != null) State("Astra Link: " + why);
+                return false;
+            }
+            if (f.Token == spentToken) return false;
+            file = f;
+            resume = null;
+            waiting = false;
+            Log?.Invoke($"Astra Link: Astra wrote a new link file; connecting to {f.Host}:{f.Port}");
+            return true;
+        }
+
+        /// <summary>The file at <paramref name="path"/> as its path, write time and length, read without
+        /// opening it; null when there is none.</summary>
+        static string Stamp(string path)
+        {
+            if (path == null) return null;
+            try
+            {
+                var info = new FileInfo(path);
+                return info.Exists ? path + "|" + info.LastWriteTimeUtc.Ticks + "|" + info.Length : null;
+            }
+            catch (Exception e) when (e is ArgumentException || e is IOException || e is UnauthorizedAccessException || e is NotSupportedException || e is System.Security.SecurityException)
+            {
+                return null;
+            }
         }
 
         // ---- messages --------------------------------------------------------------------------
@@ -935,7 +1016,6 @@ namespace Astra.Bridge
         public void Dispose()
         {
             stopping.Set();
-            over = true;
             EndLive("closed");
             ws?.Close(); // unblocks Receive
             thread?.Join(1000);
