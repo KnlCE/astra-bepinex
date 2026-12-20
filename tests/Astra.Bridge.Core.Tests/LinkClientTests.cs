@@ -343,6 +343,23 @@ public class LinkClientTests : IDisposable
     }
 
     [Fact]
+    public async Task Replaced_by_another_connection_it_stops_for_good_and_never_races_it_for_a_new_file()
+    {
+        using var c = Client();
+        string reason = null;
+        c.Ended += r => reason = r;
+        c.Start();
+        var peer = await Session(c, Welcome("r1"));
+        await peer.Send("{\"t\":\"end\",\"reason\":\"replaced\"}"); // a second copy of the game holds the session
+        PumpUntil(c, () => reason != null, "Ended");
+        Assert.Equal("replaced", reason);
+        Assert.True(c.Over);
+        WriteFile(token: "a-token-for-the-other-copy");
+        Assert.Null(await mock.Accept(400));
+        Assert.True(c.Over);
+    }
+
+    [Fact]
     public async Task Silence_ends_the_connection_and_the_session_resumes()
     {
         var t = new LinkClient.Timings { RetryMinMs = 20, RetryMaxMs = 200, WelcomeWithinMs = 1500, KeeperMs = 20, PingEveryMs = 100, SilenceEndsMs = 600 };

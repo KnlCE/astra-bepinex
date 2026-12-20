@@ -192,7 +192,8 @@ namespace Astra.Bridge
         /// <c>replaced</c>, <c>game_exited</c>, <c>catalogue_stale</c>). On the main thread. Link is off until
         /// Astra writes a new link file for this game — a new Play, or Astra started again while the game
         /// runs — and the connection takes that file on its own: <see cref="GrantsChanged"/> then says the
-        /// new session. Nothing of the integration's needs doing again.</summary>
+        /// new session. Nothing of the integration's needs doing again. After <c>replaced</c> another
+        /// connection holds the session (a second copy of the game), and Link stays off here for good.</summary>
         public event Action<string> Ended;
 
         // ---- the foundation's side --------------------------------------------------------------------

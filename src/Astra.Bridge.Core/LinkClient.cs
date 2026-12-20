@@ -156,7 +156,8 @@ namespace Astra.Bridge
         /// <summary>Raised in <see cref="Pump"/> when Astra ends the session (<c>end</c>), with its reason:
         /// <c>withdrawn</c>, <c>stopped</c>, <c>replaced</c>, <c>game_exited</c>, <c>catalogue_stale</c>. Link
         /// is then off until Astra writes a new link file for this game (<see cref="Over"/>); the session
-        /// that new file brings is a new one (<see cref="GrantsChanged"/>).</summary>
+        /// that new file brings is a new one (<see cref="GrantsChanged"/>). After <c>replaced</c> another
+        /// connection holds the session, and this client is off for good.</summary>
         public event Action<string> Ended;
 
         LinkClient(LinkFile file, string profileDir, string integration, string client, Timings timings, Func<double> clock, Func<long> unixMs, Func<string, string> env)
@@ -223,7 +224,8 @@ namespace Astra.Bridge
         /// <summary>No session can be had now: Astra ended it, or its token is spent and cannot be
         /// resumed, or the link file expired unanswered — until Astra writes a new link file for this game
         /// (a new Play, or Astra started again while the game runs), which the client takes on its own and
-        /// this is false again; or the client was closed (<see cref="Dispose"/>), for good.</summary>
+        /// this is false again; or, for good, the client was closed (<see cref="Dispose"/>) or Astra ended
+        /// its session <c>replaced</c> (another connection holds it).</summary>
         public bool Over => waiting || Stopped;
 
         /// <summary>The daemon's key for this game, from the link file (null when it named none).</summary>
@@ -255,7 +257,7 @@ namespace Astra.Bridge
         /// <summary>Tool calls that arrived and wait for <see cref="Pump"/>.</summary>
         public int PendingCalls => Volatile.Read(ref pendingCalls);
 
-        /// <summary>Closed (<see cref="Dispose"/>): nothing ever again.</summary>
+        /// <summary>Closed (<see cref="Dispose"/>), or replaced by another connection: nothing ever again.</summary>
         bool Stopped => stopping.WaitOne(0);
 
         /// <summary>Answer the tool the integration declared as <paramref name="name"/> with
@@ -770,12 +772,17 @@ namespace Astra.Bridge
                 {
                     // Neither its resume nor its token is taken again. Astra shutting down says this too
                     // (stopped), and started again it writes a new link file for a game it had linked.
+                    // Replaced: another connection holds this session (a second copy of the game), and
+                    // it is that one a new file is for: this one stops for good, never racing it.
                     string reason = m.TryGetValue("reason", out var why) ? why as string : null;
+                    bool replaced = reason == "replaced";
                     resume = null;
-                    waiting = true;
+                    if (replaced) stopping.Set();
+                    else waiting = true;
                     EndLive("ended");
                     inbox.Enqueue(new Inbound { Kind = InKind.Ended, Text = reason });
-                    Log?.Invoke($"Astra Link: Astra ended the session ({reason ?? "no reason"}); " + OffUntil);
+                    Log?.Invoke($"Astra Link: Astra ended the session ({reason ?? "no reason"}); " +
+                        (replaced ? "another connection holds it now, and Link is off here for good" : OffUntil));
                     return;
                 }
                 case "error":

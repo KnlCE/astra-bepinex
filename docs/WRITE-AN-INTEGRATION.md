@@ -545,7 +545,8 @@ astra.Link.OnFrame(() =>
 - **`GrantsChanged`** fires when a session starts and whenever the user flips a switch: stop at once
   what is no longer granted. **`Ended`** fires when Astra ends the session: stop her work and lift
   her orders. Link comes back on its own if Astra writes a new link file for the game (a new Play, or
-  Astra started again while the game runs), and `GrantsChanged` then says the new session.
+  Astra started again while the game runs), and `GrantsChanged` then says the new session. After
+  `replaced` (another connection took the session) it stays off for good.
 - Hiding her (the toggle key, `General.Enabled`) does not close Link. Astra's switches decide it.
 - What you hand `Link` never switches your integration off: a tool that throws answers `failed`, a
   `Link.OnFrame` handler that throws is switched off, and each is said once in the log with its
