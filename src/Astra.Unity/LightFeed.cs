@@ -101,6 +101,11 @@ namespace Astra.Unity
         /// (<see cref="Sh"/>): skipped for the rest of the run — with no ambient probe, her ambient comes
         /// from <see cref="RenderSettings"/>' ambient COLOURS.</summary>
         static bool noLocalProbes, noAmbientProbe;
+#if IL2CPP
+        // The game's build removed the managed side of the read: it goes through the engine's own call
+        // (ShNative) from then on.
+        static bool nativeLocal, nativeAmbient;
+#endif
 
         /// <summary>HDRP's fog between the camera and the point given (her chest), as one exponential fog
         /// (<see cref="Physical"/> only — Built-in/URP read <c>RenderSettings.fog</c> directly): its
@@ -600,7 +605,7 @@ namespace Astra.Unity
             {
                 try
                 {
-                    c = Sh.Local(at, probeDirections);
+                    c = LocalProbes(at);
                     if (c != null) ambientSrc = "local";
                 }
                 catch (Exception e) when (Compat.Stripped(e))
@@ -614,7 +619,7 @@ namespace Astra.Unity
             {
                 try
                 {
-                    c = Sh.Global(probeDirections);
+                    c = AmbientProbe();
                     ambientSrc = Physical ? "none" : "global";
                 }
                 catch (Exception e) when (Compat.Stripped(e))
@@ -630,6 +635,48 @@ namespace Astra.Unity
                 c = new Color[probeDirections.Length];
             }
             return c;
+        }
+
+        /// <summary>Light probes at <paramref name="at"/> (<see cref="Sh.Local"/>). IL2CPP: where the game's
+        /// build removed the managed side, through the engine's own call (<see cref="ShNative"/>); only
+        /// when that fails too does the caller give the probes up.</summary>
+        Color[] LocalProbes(Vector3 at)
+        {
+#if IL2CPP
+            if (nativeLocal) return ShNative.Local(at, probeDirections);
+            try
+            {
+                return Sh.Local(at, probeDirections);
+            }
+            catch (Exception e) when (Compat.Stripped(e))
+            {
+                nativeLocal = true;
+                Note?.Invoke($"this game's build removed reading its light probes ({e.GetType().Name}): read through the engine's own call");
+                return ShNative.Local(at, probeDirections);
+            }
+#else
+            return Sh.Local(at, probeDirections);
+#endif
+        }
+
+        /// <summary>The scene's ambient probe (<see cref="Sh.Global"/>), as <see cref="LocalProbes"/>.</summary>
+        Color[] AmbientProbe()
+        {
+#if IL2CPP
+            if (nativeAmbient) return ShNative.Global(probeDirections);
+            try
+            {
+                return Sh.Global(probeDirections);
+            }
+            catch (Exception e) when (Compat.Stripped(e))
+            {
+                nativeAmbient = true;
+                Note?.Invoke($"this game's build removed its ambient probe ({e.GetType().Name}): read through the engine's own call");
+                return ShNative.Global(probeDirections);
+            }
+#else
+            return Sh.Global(probeDirections);
+#endif
         }
 
         /// <summary>A game's Trilight toward <paramref name="directions"/> (<see cref="AmbientLaw.Band"/>):
