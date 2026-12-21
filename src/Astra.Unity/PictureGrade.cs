@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System;
+using System.Linq;
 using Astra.Bridge;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -19,6 +20,13 @@ namespace Astra.Unity
     /// the game's effects would have made her. Nothing here reads a game's settings: any stack, any
     /// effect, by its result. The reading itself is <see cref="EffectsLaw"/>'s.
     /// <para>
+    /// The same copy before the effects also shows the world ABOUT her (she is not in it yet): how bright and
+    /// what colour it is moves her light part of the way there (<see cref="Strength"/>, within bounds:
+    /// <see cref="SurroundLaw"/>). Her engine lights her with the scene's lamps and ambient, but the game's
+    /// own shaders and lights make its world brighter or warmer than that: in MiSide's white bathroom she
+    /// stood darker and greyer than the room even with its post-processing measured (it barely changes it).
+    /// </para>
+    /// <para>
     /// Read back every half second where the GPU can do it without waiting (Mono), else every 2 s with a
     /// read that waits for the GPU (a stripped IL2CPP build keeps no asynchronous one): the copies are
     /// 64×36.
@@ -35,8 +43,9 @@ namespace Astra.Unity
         Camera attached;
         int seenBuffers = -1, nextOrderCheck;
         float nextRead, lastRead = -1f;
-        bool firstSaid, orderSaid, unrelatedSaid, gotOne;
+        bool firstSaid, orderSaid, unrelatedSaid, gotOne, pairFlipped, rowsDown;
         readonly double[] logGain = new double[3]; // smoothed log of Gain, per channel
+        readonly double[] effectsLog = new double[3], surroundLog = new double[3]; // the two parts' targets
         readonly float[] b = new float[W * H * 3], a = new float[W * H * 3];
         Func<int, int, bool> isHers;
         string line, lastLine;
@@ -50,9 +59,16 @@ namespace Astra.Unity
         /// <summary>Her box in the camera's viewport (0..1, y up), left out of both copies; null = none.</summary>
         public Rect? Her { get; set; }
 
-        /// <summary>What the game's image effects do to light, per channel, as a multiplier for every light
-        /// value she is sent (1, 1, 1 while nothing is measured, or when she is drawn before them).</summary>
+        /// <summary>What the game's image effects do to light, and the light about her, per channel, as a
+        /// multiplier for every light value she is sent (1, 1, 1 while nothing is measured, or when she is
+        /// drawn before them).</summary>
         public Vector3 Gain { get; private set; } = Vector3.one;
+
+        /// <summary>Measure what the image effects do ([Picture] MatchEffects).</summary>
+        public bool Effects { get; set; } = true;
+
+        /// <summary>How far the light about her moves hers, 0..1 ([Picture] MatchLight; 0 = not at all).</summary>
+        public float Strength { get; set; }
 
         /// <summary>One line for the log, when the gain changed: at most every 10 s, else null.</summary>
         public string TakeLine()
@@ -120,7 +136,7 @@ namespace Astra.Unity
             }
             attached = null;
             Gain = Vector3.one;
-            logGain[0] = logGain[1] = logGain[2] = 0;
+            for (int c = 0; c < 3; c++) logGain[c] = effectsLog[c] = surroundLog[c] = 0;
             gotOne = false;
 #if !IL2CPP
             pair++;
@@ -232,33 +248,51 @@ namespace Astra.Unity
 
         void Measure()
         {
-            var got = EffectsLaw.Measure(b, a, W, H, Her.HasValue ? (isHers ??= IsHers) : null);
-            if (!got.Ok)
-            {
-                if (got.Apart > EffectsLaw.Unrelated && !unrelatedSaid)
-                {
-                    unrelatedSaid = true;
-                    Note?.Invoke($"her colour through the game's image effects: {got.Why}: left as it is");
-                }
-                return;
-            }
             bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
+            string effectsSaid = null, surroundSaid = null;
+            // What the image effects did to the world (else the last reading stands).
+            var got = EffectsLaw.Measure(b, a, W, H, Her.HasValue ? (isHers ??= IsHers) : null);
+            if (got.Ok)
+            {
+                pairFlipped = got.Flipped;
+                if (Effects)
+                {
+                    effectsLog[0] = Math.Log(EffectsLaw.LightGain(got.R, linear));
+                    effectsLog[1] = Math.Log(EffectsLaw.LightGain(got.G, linear));
+                    effectsLog[2] = Math.Log(EffectsLaw.LightGain(got.B, linear));
+                    effectsSaid = $"the game's image effects change its picture ×{got.R:0.00}/{got.G:0.00}/{got.B:0.00} over its mid-tones ({got.Pixels} px{(got.Flipped ? ", one copy upside down" : "")})";
+                }
+            }
+            else if (got.Apart > EffectsLaw.Unrelated && !unrelatedSaid)
+            {
+                unrelatedSaid = true;
+                Note?.Invoke($"her colour through the game's image effects: {got.Why}: left as it is");
+            }
+            if (!Effects) effectsLog[0] = effectsLog[1] = effectsLog[2] = 0;
+            // The world about her (else the last reading stands, as when she walks out of the view).
+            if (Strength > 0f && Her is Rect r)
+            {
+                var box = new SurroundLaw.Box(r.xMin, r.yMin, r.xMax, r.yMax);
+                if (SurroundLaw.RowsDown(b, a, W, H, pairFlipped, box) is bool down) rowsDown = down;
+                var about = SurroundLaw.Read(b, W, H, rowsDown, box, linear);
+                if (about.Ok)
+                {
+                    var m = SurroundLaw.LightGain(about.R, about.G, about.B, Strength);
+                    for (int c = 0; c < 3; c++) surroundLog[c] = Math.Log(m[c]);
+                    surroundSaid = $"the world about her shows {about.R:0.00}/{about.G:0.00}/{about.B:0.00} ({about.Pixels} px{(rowsDown ? ", copies top row first" : "")}) at strength {Strength:0.##}";
+                }
+            }
+            if (Strength <= 0f) surroundLog[0] = surroundLog[1] = surroundLog[2] = 0;
+            if (effectsSaid == null && surroundSaid == null && gotOne) return;
             // About a second to settle; the first reading at once.
             float now = Time.unscaledTime;
             double k = !gotOne ? 1 : 1 - Math.Exp(-(now - lastRead) / 1.0);
             lastRead = now;
             gotOne = true;
-            Settle(0, got.R, linear, k);
-            Settle(1, got.G, linear, k);
-            Settle(2, got.B, linear, k);
+            for (int c = 0; c < 3; c++) logGain[c] += (effectsLog[c] + surroundLog[c] - logGain[c]) * k;
             Gain = new Vector3((float)Math.Exp(logGain[0]), (float)Math.Exp(logGain[1]), (float)Math.Exp(logGain[2]));
-            line = $"the game's image effects change its picture ×{got.R:0.00}/{got.G:0.00}/{got.B:0.00} over its mid-tones "
-                   + $"({got.Pixels} px{(got.Flipped ? ", one copy upside down" : "")}{(stallMs > 0 ? $", read in {stallMs:0.#} ms" : "")}): her light ×{Gain.x:0.00}/{Gain.y:0.00}/{Gain.z:0.00}";
-        }
-
-        void Settle(int c, double measured, bool linear, double k)
-        {
-            logGain[c] += (Math.Log(EffectsLaw.LightGain(measured, linear)) - logGain[c]) * k;
+            line = string.Join("; ", new[] { effectsSaid, surroundSaid }.Where(x => x != null))
+                   + $"{(stallMs > 0 ? $" (read in {stallMs:0.#} ms)" : "")}: her light ×{Gain.x:0.00}/{Gain.y:0.00}/{Gain.z:0.00}";
         }
 
         /// <summary>Her box in the camera's viewport, a little larger than her: from her feet and her

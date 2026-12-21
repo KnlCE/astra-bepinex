@@ -706,7 +706,10 @@ namespace Astra.Unity
             var evt = !inside ? CameraEvent.AfterImageEffects : beforeAlpha ? CameraEvent.BeforeForwardAlpha : CameraEvent.AfterForwardAlpha;
             // After the image effects their grade, exposure and tonemapper never reach her picture: what they
             // do to the game's own picture is measured, and her light follows it (PictureGrade).
-            if (!inside && settings.MatchEffects.Value) Grade.Attach(cam);
+            // The world about her in the same picture moves her light part of the way there (MatchLight).
+            Grade.Effects = settings.MatchEffects.Value;
+            Grade.Strength = Mathf.Clamp01(settings.MatchLight.Value);
+            if (!inside && (Grade.Effects || Grade.Strength > 0f)) Grade.Attach(cam);
             else Grade.Detach();
             if (attached != cam || attachedEvt != evt)
             {
