@@ -46,6 +46,13 @@ namespace Astra.Unity
             // URP 17's post-exposure (1 elsewhere, including HDRP: its own exposure already
             // covers it): read once per light message, folded into every value the feed sends.
             light.PostExposure = UrpHook.PostExposure();
+            // What the game's image effects do to its picture, where she is drawn after them (else 1).
+            if (compositor != null)
+            {
+                compositor.Grade.Her = her.Placed ? PictureGrade.AreaOf(cam, her.Position, HerHeight * scale) : null;
+                compositor.Grade.Tick();
+                light.Grade = compositor.Grade.Gain;
+            }
             // Its slope only to an engine that knows the word: an older one keeps its curve anyway.
             Look? look = integration?.LookFloor is float floor
                 ? new Look
@@ -90,6 +97,8 @@ namespace Astra.Unity
                     log.LogInfo("her light here: " + light.Summary);
                     loggedLight = light.Summary;
                 }
+                var effects = compositor?.Grade.TakeLine();
+                if (effects != null) log.LogInfo(effects);
 #if !IL2CPP
                 var match = compositor?.Match.TakeLine();
                 if (match != null) log.LogInfo("her against the picture: " + match);

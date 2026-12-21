@@ -145,6 +145,15 @@ namespace Astra.Unity
         /// every one of these readings.</summary>
         public float PostExposure { get; set; } = 1f;
 
+        /// <summary>What the game's image effects do to light, per channel, where she is drawn after them
+        /// (<see cref="PictureGrade"/>; 1, 1, 1 elsewhere): every light value this feed sends — the sun's and
+        /// a lamp's colour and intensity, the ambient and its cube, the fog colour — is multiplied by it, so
+        /// her engine lights her as the game's grade, exposure and tonemapper would show her.</summary>
+        public Vector3 Grade { get; set; } = Vector3.one;
+        readonly List<Lamp> gradedLamps = new List<Lamp>();
+        readonly List<Sun> gradedSuns = new List<Sun>();
+        readonly Vec3[] gradedCube = new Vec3[6];
+
         /// <summary>What she was lit with last, for the log: one line a player can paste.</summary>
         public string Summary { get; private set; }
 
@@ -250,7 +259,9 @@ namespace Astra.Unity
                 b += f.Z / 6;
             }
             Fog? fog = SendFog ? BuildFog(s, open, r, g, b, chest) : null;
-            string json = Messages.Light(s, new Vec3(Fine(r), Fine(g), Fine(b)), cube, lamps, ambientSrc, open, suns, look, fog);
+            string json = Grade == Vector3.one
+                ? Messages.Light(s, new Vec3(Fine(r), Fine(g), Fine(b)), cube, lamps, ambientSrc, open, suns, look, fog)
+                : GradedLight(s, new Vec3(r, g, b), ambientSrc, open, look, fog);
             if (wantSummary)
             {
                 int held = 0;
@@ -267,7 +278,8 @@ namespace Astra.Unity
                               $" colour {fog.Value.Color.X:0.####}/{fog.Value.Color.Y:0.####}/{fog.Value.Color.Z:0.####}" : "") +
                           (Physical ? $", exposure {Exposure:0.######}" : "") +
                           (Detail && lampNotes.Count > 0 ? $"; lamps: {string.Join(", ", lampNotes)}" : "") +
-                          (PostExposure != 1f ? $", post-exposure ×{PostExposure:0.###}" : "");
+                          (PostExposure != 1f ? $", post-exposure ×{PostExposure:0.###}" : "") +
+                          (Grade != Vector3.one ? $", through the game's image effects ×{Grade.x:0.##}/{Grade.y:0.##}/{Grade.z:0.##}" : "");
             }
             if (json == null || json == last) return null;
             last = json;
@@ -1050,5 +1062,52 @@ namespace Astra.Unity
         /// <summary>Four decimals for the ambient: a cave's is a few thousandths in linear light, and two
         /// decimals would round it to black.</summary>
         static double Fine(double v) => Math.Round(v, 4);
+
+        /// <summary>The light message with every value through <see cref="Grade"/>.</summary>
+        string GradedLight(Sun? sun, Vec3 ambient, string ambientSrc, double? open, Look? look, Fog? fog)
+        {
+            for (int i = 0; i < 6; i++) gradedCube[i] = Graded(cube[i]);
+            gradedLamps.Clear();
+            foreach (var l in lamps)
+            {
+                var g = l;
+                Graded(ref g.Color, ref g.Intensity, double.MaxValue);
+                gradedLamps.Add(g);
+            }
+            gradedSuns.Clear();
+            foreach (var x in suns)
+            {
+                var g = x;
+                Graded(ref g.Color, ref g.Intensity, MaxLight);
+                gradedSuns.Add(g);
+            }
+            if (sun is Sun one)
+            {
+                Graded(ref one.Color, ref one.Intensity, MaxLight);
+                sun = one;
+            }
+            if (fog is Fog f)
+            {
+                f.Color = Graded(f.Color);
+                fog = f;
+            }
+            return Messages.Light(sun, Graded(ambient), gradedCube, gradedLamps, ambientSrc, open, gradedSuns, look, fog);
+        }
+
+        /// <summary>A colour of light (the ambient's, the fog's) through <see cref="Grade"/>.</summary>
+        Vec3 Graded(Vec3 c) => new Vec3(
+            Fine(Math.Min(MaxLight, c.X * Grade.x)), Fine(Math.Min(MaxLight, c.Y * Grade.y)), Fine(Math.Min(MaxLight, c.Z * Grade.z)));
+
+        /// <summary>A sun's or lamp's normalised colour (its brightest channel 1) and intensity through
+        /// <see cref="Grade"/>: the colour stays normalised, the rest goes into the intensity (a sun's
+        /// held to <paramref name="cap"/>, the engine's 0..16; a lamp's has none).</summary>
+        void Graded(ref Vec3 color, ref double intensity, double cap)
+        {
+            double r = color.X * Grade.x, g = color.Y * Grade.y, b = color.Z * Grade.z;
+            double top = Math.Max(r, Math.Max(g, b));
+            if (!(top > 0)) return;
+            color = new Vec3(Quantise(r / top), Quantise(g / top), Quantise(b / top));
+            intensity = Quantise(Math.Min(cap, intensity * top));
+        }
     }
 }

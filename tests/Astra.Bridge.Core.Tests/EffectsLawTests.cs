@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: MIT
+using System;
+using Astra.Bridge;
+using Xunit;
+
+/// <summary>
+/// <see cref="EffectsLaw"/>: what a game's image effects did to its picture, read from a copy before them and
+/// one after, whatever else is in the picture: a copy upside down, her own box, a few pixels an effect drew
+/// over, a black frame.
+/// </summary>
+public class EffectsLawTests
+{
+    const int W = 64, H = 36;
+
+    /// <summary>A picture of many grey and coloured mid-tones that differ from row to row (so a copy upside
+    /// down does not pair with itself).</summary>
+    static float[] World()
+    {
+        var p = new float[W * H * 3];
+        var rng = new Random(7);
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+            {
+                int i = (y * W + x) * 3;
+                float level = 0.05f + 0.6f * y / H + 0.2f * (float)rng.NextDouble();
+                p[i] = level * (0.8f + 0.4f * (float)rng.NextDouble());
+                p[i + 1] = level * (0.8f + 0.4f * (float)rng.NextDouble());
+                p[i + 2] = level * (0.8f + 0.4f * (float)rng.NextDouble());
+            }
+        return p;
+    }
+
+    static float[] Graded(float[] world, float r, float g, float b)
+    {
+        var p = (float[])world.Clone();
+        for (int i = 0; i < p.Length; i += 3)
+        {
+            p[i] *= r;
+            p[i + 1] *= g;
+            p[i + 2] *= b;
+        }
+        return p;
+    }
+
+    static float[] UpsideDown(float[] p)
+    {
+        var q = new float[p.Length];
+        for (int y = 0; y < H; y++)
+            Array.Copy(p, y * W * 3, q, (H - 1 - y) * W * 3, W * 3);
+        return q;
+    }
+
+    [Fact]
+    public void A_warm_brightening_grade_is_read_per_channel()
+    {
+        var before = World();
+        var got = EffectsLaw.Measure(before, Graded(before, 1.4f, 1.2f, 0.9f), W, H, null);
+        Assert.True(got.Ok, got.Why);
+        Assert.Equal(1.4, got.R, 3);
+        Assert.Equal(1.2, got.G, 3);
+        Assert.Equal(0.9, got.B, 3);
+        Assert.False(got.Flipped);
+    }
+
+    [Fact]
+    public void A_copy_upside_down_is_paired_the_right_way()
+    {
+        var before = World();
+        var got = EffectsLaw.Measure(before, UpsideDown(Graded(before, 1.3f, 1.3f, 1.3f)), W, H, null);
+        Assert.True(got.Ok, got.Why);
+        Assert.True(got.Flipped);
+        Assert.Equal(1.3, got.R, 3);
+        Assert.Equal(1.3, got.B, 3);
+    }
+
+    [Fact]
+    public void Her_box_in_the_copy_after_does_not_move_the_reading()
+    {
+        var before = World();
+        var after = Graded(before, 1.25f, 1.1f, 1f);
+        // She is drawn into the copy after: a bright cut-out over a fifth of the picture.
+        Func<int, int, bool> hers = (x, y) => x >= 20 && x < 36 && y >= 5 && y < 30;
+        for (int y = 5; y < 30; y++)
+            for (int x = 20; x < 36; x++)
+            {
+                int i = (y * W + x) * 3;
+                after[i] = 0.95f;
+                after[i + 1] = 0.8f;
+                after[i + 2] = 0.75f;
+            }
+        var got = EffectsLaw.Measure(before, after, W, H, hers);
+        Assert.True(got.Ok, got.Why);
+        Assert.Equal(1.25, got.R, 3);
+        Assert.Equal(1.1, got.G, 3);
+        Assert.Equal(1.0, got.B, 3);
+    }
+
+    [Fact]
+    public void Outlines_drawn_over_some_pixels_leave_the_median_where_it_was()
+    {
+        var before = World();
+        var after = Graded(before, 1.2f, 1.2f, 1.2f);
+        for (int i = 0; i < W * H; i += 7) // one pixel in seven, black
+            after[i * 3] = after[i * 3 + 1] = after[i * 3 + 2] = 0f;
+        var got = EffectsLaw.Measure(before, after, W, H, null);
+        Assert.True(got.Ok, got.Why);
+        Assert.InRange(got.R, 1.15, 1.25);
+        Assert.InRange(got.G, 1.15, 1.25);
+    }
+
+    [Fact]
+    public void A_black_copy_after_is_no_reading()
+    {
+        var got = EffectsLaw.Measure(World(), new float[W * H * 3], W, H, null);
+        Assert.False(got.Ok);
+    }
+
+    [Fact]
+    public void Unrelated_pictures_are_no_reading()
+    {
+        var before = World();
+        var after = Graded(before, 1f, 1f, 1f);
+        var rng = new Random(3);
+        for (int i = 0; i < after.Length; i++) after[i] = (float)Math.Pow(10, rng.NextDouble() * 4 - 3); // 0.001..10
+        var got = EffectsLaw.Measure(before, after, W, H, null);
+        Assert.False(got.Ok);
+    }
+
+    [Fact]
+    public void She_filling_the_view_is_no_reading()
+    {
+        var before = World();
+        var got = EffectsLaw.Measure(before, Graded(before, 2f, 2f, 2f), W, H, (x, y) => true);
+        Assert.False(got.Ok);
+    }
+
+    [Fact]
+    public void A_gamma_project_s_gain_is_taken_to_linear_light_and_held_in_bounds()
+    {
+        Assert.Equal(1.3, EffectsLaw.LightGain(1.3, linearProject: true), 6);
+        Assert.Equal(Math.Pow(1.3, 2.2), EffectsLaw.LightGain(1.3, linearProject: false), 6);
+        Assert.Equal(EffectsLaw.MaxGain, EffectsLaw.LightGain(5, linearProject: true));
+        Assert.Equal(EffectsLaw.MinGain, EffectsLaw.LightGain(0.1, linearProject: false));
+        Assert.Equal(1.0, EffectsLaw.LightGain(0, linearProject: true));
+    }
+}
