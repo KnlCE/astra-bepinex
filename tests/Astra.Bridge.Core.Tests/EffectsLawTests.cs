@@ -242,4 +242,28 @@ public class EffectsLawTests
         Assert.True(got.Spread < 0.01, $"spread {got.Spread}");
         Assert.All(EffectsLaw.LightGains(got.R, got.G, got.B, true), x => Assert.Equal(EffectsLaw.MinGain, x, 3));
     }
+
+    [Fact]
+    public void A_lone_reading_among_refusals_never_moves_her()
+    {
+        // refused, refused, a reading of ×0.31 that passed (just under Unrelated), refused: the effects on her
+        // stay ×1 (log 0) - a refusal counts as what holds, so the lone pass is the minority
+        var held = new LastThree();
+        double dark = Math.Log(0.31);
+        held.Hold();
+        held.Hold();
+        held.Add(dark, dark, dark);
+        Assert.Equal(new double[3], held.Median());
+        held.Hold();
+        Assert.Equal(new double[3], held.Median());
+        // what passes in two of the last three moves it
+        held.Add(dark, dark, dark);
+        held.Add(dark, dark, dark);
+        Assert.All(held.Median(), x => Assert.Equal(dark, x, 9));
+        // and a refusal never changes the median itself
+        held.Add(0, 0, 0);
+        var before = held.Median();
+        held.Hold();
+        Assert.Equal(before, held.Median());
+    }
 }

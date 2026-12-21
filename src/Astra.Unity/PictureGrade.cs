@@ -287,15 +287,20 @@ namespace Astra.Unity
                     effectsSaid = $"the game's image effects change its picture ×{got.R:0.00}/{got.G:0.00}/{got.B:0.00} over its mid-tones ({got.Pixels} px, spread ×{Math.Exp(got.Spread):0.00}{(got.Flipped ? ", one copy upside down" : "")}), on her ×{Math.Exp(med[0]):0.00}/{Math.Exp(med[1]):0.00}/{Math.Exp(med[2]):0.00} (median of {effectsHeld.Count})";
                 }
             }
-            else if (got.Spread > EffectsLaw.MaxSpread && !unevenSaid)
+            else
             {
-                unevenSaid = true;
-                Note?.Invoke($"her colour through the game's image effects: {got.Why}: the last reading stands (said once)");
-            }
-            else if (got.Apart > EffectsLaw.Unrelated && !unrelatedSaid)
-            {
-                unrelatedSaid = true;
-                Note?.Invoke($"her colour through the game's image effects: {got.Why}: left as it is");
+                // a refusal counts as what holds: a lone reading among refusals never moves her (LastThree.Hold)
+                if (Effects) effectsHeld.Hold();
+                if (got.Apart > EffectsLaw.Unrelated && !unrelatedSaid)
+                {
+                    unrelatedSaid = true;
+                    Note?.Invoke($"her colour through the game's image effects: {got.Why}: left as it is");
+                }
+                else if (got.Spread > EffectsLaw.MaxSpread && !unevenSaid)
+                {
+                    unevenSaid = true;
+                    Note?.Invoke($"her colour through the game's image effects: {got.Why}: the last reading stands (said once)");
+                }
             }
             if (!Effects) effectsLog[0] = effectsLog[1] = effectsLog[2] = 0;
             // The world about her (else the last reading stands, as when she walks out of the view).

@@ -22,6 +22,15 @@ namespace Astra.Bridge
             if (Count < 3) Count++;
         }
 
+        /// <summary>A reading that was refused counts as what holds now (the median; zeros when none is
+        /// held): it never changes the median itself, but a lone reading that passes among refusals stays
+        /// the minority. What moves the median has passed in two of the last three.</summary>
+        public void Hold()
+        {
+            var m = Median();
+            Add(m[0], m[1], m[2]);
+        }
+
         public void Clear() => Count = next = 0;
 
         /// <summary>Per channel: the middle one of three, the mean of two, the one; zeros when none.</summary>
