@@ -52,6 +52,7 @@ namespace Astra.Unity
                 compositor.Grade.Her = her.Placed ? PictureGrade.AreaOf(cam, her.Position, HerHeight * scale) : null;
                 compositor.Grade.Tick();
                 light.Grade = compositor.Grade.Gain;
+                light.GainField = link.Supports("light.gain");
             }
             // Its slope only to an engine that knows the word: an older one keeps its curve anyway.
             Look? look = integration?.LookFloor is float floor

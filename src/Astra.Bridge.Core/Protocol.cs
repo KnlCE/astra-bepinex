@@ -482,7 +482,19 @@ namespace Astra.Bridge
         /// strongest first, each validated and clamped the same way; null or empty = none.</param>
         /// <param name="look">The game's taste for her light's band; null = the engine's.</param>
         /// <param name="fog">The haze her picture never sees; null = none.</param>
-        public static string Light(Sun? sun, Vec3? ambient, Vec3[] cube, IList<Lamp> lamps, string ambientSrc, double? open, IList<Sun> suns, Look? look, Fog? fog)
+        public static string Light(Sun? sun, Vec3? ambient, Vec3[] cube, IList<Lamp> lamps, string ambientSrc, double? open, IList<Sun> suns, Look? look, Fog? fog) =>
+            Light(sun, ambient, cube, lamps, ambientSrc, open, suns, look, fog, null);
+
+        /// <summary>The bounds of <c>light</c>'s <c>gain</c>, per channel: two stops down, two up (the
+        /// engine's own).</summary>
+        public const double MinGain = 0.25, MaxGain = 4.0;
+
+        /// <inheritdoc cref="Light(Sun?, Vec3?, Vec3[], IList{Lamp}, string, double?, IList{Sun}, Look?, Fog?)"/>
+        /// <param name="gain">What the game's picture does to its world's light, measured, linear per
+        /// channel: her light times it AFTER the engine's band (send it only to an engine whose
+        /// <c>caps</c> has <c>light.gain</c>); null = none. Bounded to <see cref="MinGain"/>..<see
+        /// cref="MaxGain"/>, rounded to 0.01.</param>
+        public static string Light(Sun? sun, Vec3? ambient, Vec3[] cube, IList<Lamp> lamps, string ambientSrc, double? open, IList<Sun> suns, Look? look, Fog? fog, Vec3? gain)
         {
             var w = Begin("light");
             if (sun.HasValue)
@@ -589,6 +601,12 @@ namespace Astra.Bridge
                     w.Num("density", fg.Density);
                 }
                 w.Close();
+            }
+            if (gain.HasValue)
+            {
+                if (!gain.Value.IsFinite) return Reject("light: a non-finite gain");
+                double G(double x) => Math.Round(Math.Max(MinGain, Math.Min(MaxGain, x)), 2);
+                w.Vec("gain", new Vec3(G(gain.Value.X), G(gain.Value.Y), G(gain.Value.Z)));
             }
             return End(w);
         }

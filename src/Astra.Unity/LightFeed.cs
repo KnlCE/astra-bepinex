@@ -150,6 +150,11 @@ namespace Astra.Unity
         /// a lamp's colour and intensity, the ambient and its cube, the fog colour — is multiplied by it, so
         /// her engine lights her as the game's grade, exposure and tonemapper would show her.</summary>
         public Vector3 Grade { get; set; } = Vector3.one;
+
+        /// <summary>The engine takes <see cref="Grade"/> as <c>light.gain</c> (its <c>caps</c> has
+        /// <c>light.gain</c>): sent as it is, it lands on her AFTER her band. False = an older engine,
+        /// where it goes into the light values instead, and her band's curve flattens it.</summary>
+        public bool GainField { get; set; }
         readonly List<Lamp> gradedLamps = new List<Lamp>();
         readonly List<Sun> gradedSuns = new List<Sun>();
         readonly Vec3[] gradedCube = new Vec3[6];
@@ -261,7 +266,10 @@ namespace Astra.Unity
             Fog? fog = SendFog ? BuildFog(s, open, r, g, b, chest) : null;
             string json = Grade == Vector3.one
                 ? Messages.Light(s, new Vec3(Fine(r), Fine(g), Fine(b)), cube, lamps, ambientSrc, open, suns, look, fog)
-                : GradedLight(s, new Vec3(r, g, b), ambientSrc, open, look, fog);
+                : GainField
+                    ? Messages.Light(s, new Vec3(Fine(r), Fine(g), Fine(b)), cube, lamps, ambientSrc, open, suns, look, fog,
+                        new Vec3(Grade.x, Grade.y, Grade.z))
+                    : GradedLight(s, new Vec3(r, g, b), ambientSrc, open, look, fog);
             if (wantSummary)
             {
                 int held = 0;
@@ -279,7 +287,8 @@ namespace Astra.Unity
                           (Physical ? $", exposure {Exposure:0.######}" : "") +
                           (Detail && lampNotes.Count > 0 ? $"; lamps: {string.Join(", ", lampNotes)}" : "") +
                           (PostExposure != 1f ? $", post-exposure ×{PostExposure:0.###}" : "") +
-                          (Grade != Vector3.one ? $", through the game's image effects ×{Grade.x:0.##}/{Grade.y:0.##}/{Grade.z:0.##}" : "");
+                          (Grade != Vector3.one ? $", the game's picture ×{Grade.x:0.##}/{Grade.y:0.##}/{Grade.z:0.##}" +
+                              (GainField ? " (on her after her band)" : " (in the light values)") : "");
             }
             if (json == null || json == last) return null;
             last = json;
@@ -1063,7 +1072,8 @@ namespace Astra.Unity
         /// decimals would round it to black.</summary>
         static double Fine(double v) => Math.Round(v, 4);
 
-        /// <summary>The light message with every value through <see cref="Grade"/>.</summary>
+        /// <summary>The light message with every value through <see cref="Grade"/>, for an engine without
+        /// <c>light.gain</c>: its band's curve then flattens the grade (×1.5 came out +18% in a room).</summary>
         string GradedLight(Sun? sun, Vec3 ambient, string ambientSrc, double? open, Look? look, Fog? fog)
         {
             for (int i = 0; i < 6; i++) gradedCube[i] = Graded(cube[i]);

@@ -245,6 +245,25 @@ public class JsonAndMessagesTests
         Assert.Contains("fog color", Messages.Rejection);
     }
 
+    /// <summary>`gain`: three linear numbers after everything else, bounded to two stops either way
+    /// and rounded; a non-finite one refused; the overloads without it send none.</summary>
+    [Fact]
+    public void light_carries_the_pictures_gain_bounded()
+    {
+        var amb = new Vec3(0.6, 0.6, 0.6);
+        Assert.Equal(
+            "{\"t\":\"light\",\"ambient\":[0.6,0.6,0.6],\"gain\":[1.5,1.39,1.46]}",
+            Messages.Light(null, amb, null, null, null, null, null, null, null, new Vec3(1.5, 1.3949, 1.456)));
+        Assert.Equal(
+            "{\"t\":\"light\",\"ambient\":[0.6,0.6,0.6],\"gain\":[4,0.25,1]}",
+            Messages.Light(null, amb, null, null, null, null, null, null, null, new Vec3(9, 0, 1)));
+        Assert.Equal(
+            "{\"t\":\"light\",\"ambient\":[0.6,0.6,0.6]}",
+            Messages.Light(null, amb, null, null, null, null, null, null, null));
+        Assert.Null(Messages.Light(null, amb, null, null, null, null, null, null, null, new Vec3(double.NaN, 1, 1)));
+        Assert.Contains("gain", Messages.Rejection);
+    }
+
     [Fact]
     public void light_refuses_an_unknown_ambientsrc_too_many_suns_or_a_non_finite_extra_sun()
     {
