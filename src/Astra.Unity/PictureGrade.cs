@@ -51,6 +51,9 @@ namespace Astra.Unity
         string line, lastLine;
         float nextLine;
         double stallMs;
+        float readEvery = ReadPace.Base; // a read that waits for the GPU: its pace (ReadPace)
+        int stalls;
+        bool gaveUp;
 #if !IL2CPP
         int pair, gotParts;
         float sentAt;
@@ -179,8 +182,9 @@ namespace Astra.Unity
                 return;
             }
 #endif
-            nextRead = Time.unscaledTime + 2f;
-            SayFirst("read back every 2 s, waiting for the GPU (this build has no read that does not)");
+            if (gaveUp) return;
+            nextRead = Time.unscaledTime + readEvery;
+            SayFirst("read back every 2 s or more seldom, waiting for the GPU (this build has no read that does not)");
             if (read == null) read = new Texture2D(W, H * 2, TextureFormat.RGBAHalf, false, true) { hideFlags = HideFlags.HideAndDontSave };
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var was = RenderTexture.active;
@@ -197,6 +201,17 @@ namespace Astra.Unity
             }
             var px = read.GetPixels();
             stallMs = watch.Elapsed.TotalMilliseconds;
+            readEvery = ReadPace.Next(readEvery, stallMs, ref stalls);
+            if (float.IsPositiveInfinity(readEvery))
+            {
+                // a game bound by its GPU hitches at each such read: her light goes back to the game's values
+                gaveUp = true;
+                Gain = Vector3.one;
+                for (int c = 0; c < 3; c++) logGain[c] = effectsLog[c] = surroundLog[c] = 0;
+                Note?.Invoke($"reading the game's picture held its frame {stallMs:0.#} ms, {ReadPace.GiveUpAfter} times in a row: the picture match stops here, her light is the game's light values");
+                return;
+            }
+            nextRead = Time.unscaledTime + readEvery;
             for (int i = 0; i < W * H; i++)
             {
                 Color cb = px[i], ca = px[W * H + i];
