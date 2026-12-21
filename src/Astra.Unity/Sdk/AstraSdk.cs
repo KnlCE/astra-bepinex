@@ -445,6 +445,13 @@ namespace Astra.Sdk
 
         internal HashSet<int> Ignore;
 
+        /// <summary>The way the player went, for the stock follower when <see cref="Paths"/> is null.</summary>
+        internal IPathHint Trail;
+        /// <summary>Her size beside her authored one.</summary>
+        internal float Scale = 1;
+        /// <summary>The engine knows her rests (<see cref="Astra.Bridge.RestLaw.Cap"/>).</summary>
+        internal bool CanRest;
+
         /// <summary>The nearest hit along a ray (her player's colliders and triggers skipped).</summary>
         public bool Raycast(Vector3 origin, Vector3 direction, float distance, out RaycastHit hit) =>
             Astra.Unity.Compat.Raycast(origin, direction, distance, GroundMask, Ignore, out hit);

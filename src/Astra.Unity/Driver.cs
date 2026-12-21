@@ -54,6 +54,7 @@ namespace Astra.Unity
         // IntPtr constructor, which would skip a parameterless one.
         readonly FrameContext frame = new FrameContext(new Her(), new ParamSet(), new Cues());
         readonly FollowBrain follow = new FollowBrain();
+        readonly TrailHint trail = new TrailHint();
         readonly DefaultPlayer defaultPlayer = new DefaultPlayer();
         readonly DefaultCamera defaultCamera = new DefaultCamera();
         GameIntegration integration;
@@ -386,6 +387,11 @@ namespace Astra.Unity
                     () => defaultPlayer.Pick(cam, configured, mask, frame.Player, warn))
                 : defaultPlayer.Pick(cam, configured, mask, frame.Player, warn);
             IgnorePlayer(frame.Player?.Root);
+            // The way you went, for the follower where the integration gives none.
+            trail.Step(frame);
+            frame.Trail = trail;
+            frame.Scale = scale;
+            frame.CanRest = link != null && link.Names(RestLaw.Cap);
 
             if (integration != null)
             {

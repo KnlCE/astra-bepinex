@@ -358,8 +358,11 @@ her fall. `Put` is a cut (`Her.Cut()`).
 ### The way round walls: `UsePathHint`
 
 Going straight at you, the follower slides along a wall it meets, and in a level of rooms she presses
-into door frames until she is put near you in her puff. Give her the way across the level and she
-walks round walls and through doors; on open ground, where the way is straight, nothing changes.
+into door frames until she is put near you in her puff. Without a hint she then goes the way YOU went:
+the foundation remembers the last 50 m or so of your steps and leads her along them wherever she cannot
+walk straight to you. That is enough in most games; it knows nothing of a way you have not walked. Give
+her the way across the level and she walks round walls and through doors by the shortest one; on open
+ground, where the way is straight, nothing changes either way.
 
 ```csharp
 astra.UsePathHint(PathHints.NavMesh);   // the game's own baked NavMesh, if it has one (Mono games)
@@ -371,6 +374,14 @@ most. With no way, a hint that throws, or a jump on the way, she walks straight 
 to you while she is held up, or a way round longer than twice the teleport distance, she goes to you in
 her puff. A brain that walks her itself reads the hint as `f.Paths`, and `NavPath` (Mono games) has the
 NavMesh queries behind it: `Find`, `Floor`, `Straight`, `Explain`.
+
+### While you are away from the keyboard
+
+You stand 45 s without moving your view, and now and then, instead of a stroll (`RoamRadius`), she sits
+down for a minute or two, by a wall when a fit one is near and with her back to it, or does something of
+her own. She gets up when you go. There is nothing to write for it: a brain that takes her for a frame
+(`Hold`, its own walking) ends a rest, and `RoamRadius = 0` turns it off with her strolls. It needs an
+engine whose hello lists `rest`; what a rest looks like is her animation set's.
 
 ### Closed doors: `UseDoors`
 
