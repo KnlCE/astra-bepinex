@@ -143,4 +143,64 @@ public class EffectsLawTests
         Assert.Equal(EffectsLaw.MinGain, EffectsLaw.LightGain(0.1, linearProject: false));
         Assert.Equal(1.0, EffectsLaw.LightGain(0, linearProject: true));
     }
+
+    [Fact]
+    public void A_tonemappers_curve_over_the_mid_tones_is_still_one_reading()
+    {
+        var before = World();
+        var after = (float[])before.Clone();
+        for (int k = 0; k < after.Length; k++) after[k] = 1.6f * after[k] / (1f + after[k]); // Reinhard, lifted
+        var got = EffectsLaw.Measure(before, after, W, H, null);
+        Assert.True(got.Ok, got.Why);
+        Assert.True(got.Spread < EffectsLaw.MaxSpread / 2, $"spread {got.Spread}");
+    }
+
+    [Fact]
+    public void A_picture_the_effects_changed_unevenly_gives_no_reading()
+    {
+        // a dark picture whose after-copy is noise about the before: one channel cut to 5-100 % at random
+        var before = World();
+        var after = (float[])before.Clone();
+        var rng = new Random(3);
+        for (int k = 0; k < after.Length; k++) after[k] *= 0.05f + 0.95f * (float)rng.NextDouble();
+        var got = EffectsLaw.Measure(before, after, W, H, null);
+        Assert.False(got.Ok);
+        Assert.True(got.Spread > EffectsLaw.MaxSpread, $"spread {got.Spread}");
+        Assert.Contains("unevenly", got.Why);
+    }
+
+    [Fact]
+    public void A_grade_that_cuts_one_channel_moves_her_brightness_not_her_colours()
+    {
+        // red cut to a quarter (a night grade): her light darkens by the picture's brightness, its colour
+        // stays within TintMax of neutral - pink hair never turns olive
+        var g = EffectsLaw.LightGains(0.25, 1.0, 1.0, linearProject: true);
+        double lum = 0.2126 * 0.25 + 0.7152 + 0.0722;
+        double level = 0.2126 * g[0] + 0.7152 * g[1] + 0.0722 * g[2];
+        Assert.InRange(level, lum * 0.97, lum * 1.03);
+        for (int c = 0; c < 3; c++) Assert.InRange(g[c] / level, 1 - EffectsLaw.TintMax - 1e-9, 1 + EffectsLaw.TintMax + 1e-9);
+        // a neutral grade is left as it is, a mild tint too
+        Assert.All(EffectsLaw.LightGains(1.2, 1.2, 1.2, true), x => Assert.Equal(1.2, x, 9));
+        var mild = EffectsLaw.LightGains(1.0, 1.0, 1.04, true);
+        Assert.Equal(1.04 / (0.2126 + 0.7152 + 0.0722 * 1.04), mild[2] / (0.2126 * mild[0] + 0.7152 * mild[1] + 0.0722 * mild[2]), 6);
+        // the brightness is held to MinGain..MaxGain as before
+        Assert.All(EffectsLaw.LightGains(0.01, 0.01, 0.01, true), x => Assert.Equal(EffectsLaw.MinGain, x, 9));
+    }
+
+    [Fact]
+    public void The_last_three_readings_hold_one_jump_out()
+    {
+        var held = new LastThree();
+        Assert.Equal(new double[3], held.Median());
+        held.Add(1, 2, 3);
+        Assert.Equal(new double[] { 1, 2, 3 }, held.Median());
+        held.Add(3, 2, 1);
+        Assert.Equal(new double[] { 2, 2, 2 }, held.Median());
+        held.Add(1.1, 2.1, 3.1);
+        Assert.Equal(new double[] { 1.1, 2, 3 }, held.Median());
+        held.Add(-5, 9, 3); // one jump: the two before it still hold the middle
+        Assert.Equal(new double[] { 1.1, 2.1, 3 }, held.Median());
+        held.Clear();
+        Assert.Equal(0, held.Count);
+    }
 }

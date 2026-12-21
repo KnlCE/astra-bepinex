@@ -46,6 +46,8 @@ namespace Astra.Unity
         bool firstSaid, orderSaid, unrelatedSaid, gotOne, pairFlipped, rowsDown;
         readonly double[] logGain = new double[3]; // smoothed log of Gain, per channel
         readonly double[] effectsLog = new double[3], surroundLog = new double[3]; // the two parts' targets
+        readonly LastThree effectsHeld = new LastThree(); // the effects' last readings (logs): their median is the target
+        bool unevenSaid;
         readonly float[] b = new float[W * H * 3], a = new float[W * H * 3];
         Func<int, int, bool> isHers;
         string line, lastLine;
@@ -140,6 +142,7 @@ namespace Astra.Unity
             attached = null;
             Gain = Vector3.one;
             for (int c = 0; c < 3; c++) logGain[c] = effectsLog[c] = surroundLog[c] = 0;
+            effectsHeld.Clear();
             gotOne = false;
 #if !IL2CPP
             pair++;
@@ -208,6 +211,7 @@ namespace Astra.Unity
                 gaveUp = true;
                 Gain = Vector3.one;
                 for (int c = 0; c < 3; c++) logGain[c] = effectsLog[c] = surroundLog[c] = 0;
+                effectsHeld.Clear();
                 Note?.Invoke($"reading the game's picture held its frame {stallMs:0.#} ms, {ReadPace.GiveUpAfter} times in a row: the picture match stops here, her light is the game's light values");
                 return;
             }
@@ -272,11 +276,18 @@ namespace Astra.Unity
                 pairFlipped = got.Flipped;
                 if (Effects)
                 {
-                    effectsLog[0] = Math.Log(EffectsLaw.LightGain(got.R, linear));
-                    effectsLog[1] = Math.Log(EffectsLaw.LightGain(got.G, linear));
-                    effectsLog[2] = Math.Log(EffectsLaw.LightGain(got.B, linear));
-                    effectsSaid = $"the game's image effects change its picture ×{got.R:0.00}/{got.G:0.00}/{got.B:0.00} over its mid-tones ({got.Pixels} px{(got.Flipped ? ", one copy upside down" : "")})";
+                    // its colour held near neutral, then the median of the last three: one jump moves nothing
+                    var g = EffectsLaw.LightGains(got.R, got.G, got.B, linear);
+                    effectsHeld.Add(Math.Log(g[0]), Math.Log(g[1]), Math.Log(g[2]));
+                    var med = effectsHeld.Median();
+                    for (int c = 0; c < 3; c++) effectsLog[c] = med[c];
+                    effectsSaid = $"the game's image effects change its picture ×{got.R:0.00}/{got.G:0.00}/{got.B:0.00} over its mid-tones ({got.Pixels} px, spread ×{Math.Exp(got.Spread):0.00}{(got.Flipped ? ", one copy upside down" : "")}), on her ×{Math.Exp(med[0]):0.00}/{Math.Exp(med[1]):0.00}/{Math.Exp(med[2]):0.00} (median of {effectsHeld.Count})";
                 }
+            }
+            else if (got.Spread > EffectsLaw.MaxSpread && !unevenSaid)
+            {
+                unevenSaid = true;
+                Note?.Invoke($"her colour through the game's image effects: {got.Why}: the last reading stands (said once)");
             }
             else if (got.Apart > EffectsLaw.Unrelated && !unrelatedSaid)
             {

@@ -566,6 +566,11 @@ namespace Astra.Sdk
         public int? GroundMask;
         public float? DepthBias;
         public float? DepthSoftness;
+        /// <summary>Whether her light follows what the game's image effects do to its picture, where she is
+        /// drawn after them ([Picture] MatchEffects).</summary>
+        public bool? MatchEffects;
+        /// <summary>How far the light about her in the picture moves hers, 0..1 ([Picture] MatchLight).</summary>
+        public float? MatchLight;
     }
 
     /// <summary>Animation by name, sent with the next frame.</summary>

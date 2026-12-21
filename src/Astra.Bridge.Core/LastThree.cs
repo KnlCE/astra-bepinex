@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: MIT
+namespace Astra.Bridge
+{
+    /// <summary>
+    /// The last three readings of three channels and their median per channel: one reading that jumps (a
+    /// picture caught mid-flash, a dark frame's noise) does not move what follows it.
+    /// </summary>
+    public sealed class LastThree
+    {
+        readonly double[,] held = new double[3, 3];
+        int next;
+
+        /// <summary>How many readings are held (0..3).</summary>
+        public int Count { get; private set; }
+
+        public void Add(double a, double b, double c)
+        {
+            held[next, 0] = a;
+            held[next, 1] = b;
+            held[next, 2] = c;
+            next = (next + 1) % 3;
+            if (Count < 3) Count++;
+        }
+
+        public void Clear() => Count = next = 0;
+
+        /// <summary>Per channel: the middle one of three, the mean of two, the one; zeros when none.</summary>
+        public double[] Median()
+        {
+            var m = new double[3];
+            for (int ch = 0; ch < 3; ch++)
+            {
+                if (Count == 1) m[ch] = held[(next + 2) % 3, ch];
+                else if (Count == 2) m[ch] = 0.5 * (held[(next + 1) % 3, ch] + held[(next + 2) % 3, ch]);
+                else if (Count == 3)
+                {
+                    double x = held[0, ch], y = held[1, ch], z = held[2, ch];
+                    m[ch] = System.Math.Max(System.Math.Min(x, y), System.Math.Min(System.Math.Max(x, y), z));
+                }
+            }
+            return m;
+        }
+    }
+}

@@ -51,6 +51,9 @@ namespace Astra.Unity
         bool disposed;
         CameraFeed shots;
         Settings settings;
+
+        /// <summary>The integration's defaults (its MatchEffects, MatchLight), set by the driver each frame.</summary>
+        internal Astra.Sdk.IntegrationDefaults Defaults { get; set; }
         Func<Camera, int> viewOf = _ => 0;
         Func<Camera, bool> isMain = _ => true;
 
@@ -707,8 +710,8 @@ namespace Astra.Unity
             // After the image effects their grade, exposure and tonemapper never reach her picture: what they
             // do to the game's own picture is measured, and her light follows it (PictureGrade).
             // The world about her in the same picture moves her light part of the way there (MatchLight).
-            Grade.Effects = settings.MatchEffects.Value;
-            Grade.Strength = Mathf.Clamp01(settings.MatchLight.Value);
+            Grade.Effects = Settings.Pick(settings.MatchEffects, Defaults?.MatchEffects);
+            Grade.Strength = Mathf.Clamp01(Settings.Pick(settings.MatchLight, Defaults?.MatchLight));
             if (!inside && (Grade.Effects || Grade.Strength > 0f)) Grade.Attach(cam);
             else Grade.Detach();
             if (attached != cam || attachedEvt != evt)

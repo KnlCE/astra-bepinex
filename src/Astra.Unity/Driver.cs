@@ -365,6 +365,7 @@ namespace Astra.Unity
                 RoamRadius = Settings.Pick(settings.RoamRadius, d?.RoamRadius),
             };
             frame.Default = follow;
+            if (compositor != null) compositor.Defaults = d;
             frame.Paths = integration?.PathHint;
             frame.Doors = integration?.DoorHint;
             follow.Verbose = settings.FollowLog.Value;

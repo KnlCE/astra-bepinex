@@ -29,6 +29,17 @@ namespace Astra.Bridge
         /// <summary>The most the effects may brighten or darken her light, per channel.</summary>
         public const double MinGain = 0.35, MaxGain = 3;
 
+        /// <summary>The widest spread (median absolute deviation of the log ratios, in any channel) of a
+        /// reading: past it the effects did not change the picture by one number here (a dark picture's
+        /// noise, an effect that draws its own light), and there is no reading. 0.4 is a ×1.5 spread; a
+        /// tonemapper's curve over the mid-tones stays well inside it.</summary>
+        public const double MaxSpread = 0.4;
+
+        /// <summary>How far her light's colour may move from neutral, per channel, after its brightness is
+        /// taken out (as <see cref="SurroundLaw.TintMax"/>): a grade that cuts one channel must not turn her
+        /// colours into others.</summary>
+        public const double TintMax = 0.15;
+
         /// <summary>The world's mid-tones, by luminance before the effects: her own range, neither the
         /// black of a shadow (noise) nor a lamp or the sky past white (a tonemapper's shoulder).</summary>
         const double DarkestMid = 0.01, BrightestMid = 1.5;
@@ -46,6 +57,8 @@ namespace Astra.Bridge
             public bool Flipped;
             /// <summary>The mean |log luminance| difference of the pairing kept.</summary>
             public double Apart;
+            /// <summary>The widest channel's median absolute deviation of the log ratios.</summary>
+            public double Spread;
         }
 
         static double Luma(float[] p, int i) => 0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2];
@@ -79,16 +92,56 @@ namespace Astra.Bridge
                             ratios[c].Add(Math.Max(after[j + c], 1e-4) / before[i + c]);
                 }
             if (pixels < MinPixels) return new Reading { Why = "too few mid-tones", Pixels = pixels };
-            return new Reading
+            var got = new Reading { Pixels = pixels, Flipped = flip, Apart = apart };
+            var m = new double[3];
+            for (int c = 0; c < 3; c++)
             {
-                Ok = true,
-                R = Median(ratios[0]),
-                G = Median(ratios[1]),
-                B = Median(ratios[2]),
-                Pixels = pixels,
-                Flipped = flip,
-                Apart = apart,
-            };
+                var logs = ratios[c].ConvertAll(Math.Log);
+                if (logs.Count < MinPixels) return new Reading { Why = "too few mid-tones in a channel", Pixels = pixels, Flipped = flip, Apart = apart };
+                double mid = Median(logs);
+                m[c] = Math.Exp(mid);
+                var dev = logs.ConvertAll(l => Math.Abs(l - mid));
+                got.Spread = Math.Max(got.Spread, Median(dev));
+            }
+            got.R = m[0];
+            got.G = m[1];
+            got.B = m[2];
+            if (got.Spread > MaxSpread)
+            {
+                got.Why = $"the effects change the picture unevenly here (spread ×{Math.Exp(got.Spread):0.##})";
+                return got;
+            }
+            got.Ok = true;
+            return got;
+        }
+
+        /// <summary>Her light's multiplier per channel from what the effects did to the picture
+        /// (<see cref="Reading.R"/>, G, B): each taken to linear light (<see cref="LightGain"/>'s way), its
+        /// brightness held to <see cref="MinGain"/>..<see cref="MaxGain"/>, its colour held to
+        /// <see cref="TintMax"/> of neutral per channel.</summary>
+        public static double[] LightGains(double r, double g, double b, bool linearProject)
+        {
+            var raw = new double[3];
+            var m = new[] { r, g, b };
+            for (int c = 0; c < 3; c++)
+            {
+                double v = m[c] > 0 ? m[c] : 1;
+                raw[c] = Math.Max(1e-4, linearProject ? v : Math.Pow(v, 2.2));
+            }
+            double lum = 0.2126 * raw[0] + 0.7152 * raw[1] + 0.0722 * raw[2];
+            double level = Math.Max(MinGain, Math.Min(MaxGain, lum));
+            double shift = 0;
+            var t = new double[3];
+            for (int c = 0; c < 3; c++)
+            {
+                t[c] = raw[c] / lum;
+                shift = Math.Max(shift, Math.Abs(t[c] - 1));
+            }
+            double scale = shift > TintMax ? TintMax / shift : 1;
+            var gain = new double[3];
+            for (int c = 0; c < 3; c++)
+                gain[c] = Math.Max(MinGain, Math.Min(MaxGain, level * (1 + (t[c] - 1) * scale)));
+            return gain;
         }
 
         /// <summary>A channel's multiplier for her light, from what the effects did to the picture there:
