@@ -124,4 +124,17 @@ public class SurroundLawTests
     {
         Assert.All(SurroundLaw.LightGain(0.9, 0.5, 0.2, strength: 0), v => Assert.Equal(1.0, v));
     }
+
+    [Fact]
+    public void A_patch_of_bright_sky_beside_whoever_stands_in_front_of_her_does_not_pull_her_light()
+    {
+        // the ground about her, even; a third of her surround bright sky and grass (she stands behind
+        // someone, and the sky shows past him): the median keeps the ground's light, a mean would not
+        var before = Fill(0.3f, 0.3f, 0.3f);
+        var sky = new SurroundLaw.Box(Her.XMin - 0.5 * (Her.XMax - Her.XMin), Her.YMin + 0.6 * (Her.YMax - Her.YMin), Her.XMax + 0.5 * (Her.XMax - Her.XMin), Her.YMax);
+        Paint(before, sky, false, 1f, 1f, 0.9f);
+        var got = SurroundLaw.Read(before, W, H, false, Her, linearProject: false);
+        Assert.True(got.Ok);
+        Assert.Equal(0.3, got.G, 3);
+    }
 }

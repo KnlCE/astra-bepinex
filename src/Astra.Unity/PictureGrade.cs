@@ -47,6 +47,7 @@ namespace Astra.Unity
         readonly double[] logGain = new double[3]; // smoothed log of Gain, per channel
         readonly double[] effectsLog = new double[3], surroundLog = new double[3]; // the two parts' targets
         readonly LastThree effectsHeld = new LastThree(); // the effects' last readings (logs): their median is the target
+        readonly LastThree surroundHeld = new LastThree(); // the same for the light about her
         bool unevenSaid;
         readonly float[] b = new float[W * H * 3], a = new float[W * H * 3];
         Func<int, int, bool> isHers;
@@ -143,6 +144,7 @@ namespace Astra.Unity
             Gain = Vector3.one;
             for (int c = 0; c < 3; c++) logGain[c] = effectsLog[c] = surroundLog[c] = 0;
             effectsHeld.Clear();
+            surroundHeld.Clear();
             gotOne = false;
 #if !IL2CPP
             pair++;
@@ -212,6 +214,7 @@ namespace Astra.Unity
                 Gain = Vector3.one;
                 for (int c = 0; c < 3; c++) logGain[c] = effectsLog[c] = surroundLog[c] = 0;
                 effectsHeld.Clear();
+                surroundHeld.Clear();
                 Note?.Invoke($"reading the game's picture held its frame {stallMs:0.#} ms, {ReadPace.GiveUpAfter} times in a row: the picture match stops here, her light is the game's light values");
                 return;
             }
@@ -304,7 +307,9 @@ namespace Astra.Unity
                 if (about.Ok)
                 {
                     var m = SurroundLaw.LightGain(about.R, about.G, about.B, Strength);
-                    for (int c = 0; c < 3; c++) surroundLog[c] = Math.Log(m[c]);
+                    surroundHeld.Add(Math.Log(m[0]), Math.Log(m[1]), Math.Log(m[2]));
+                    var held = surroundHeld.Median(); // one reading with someone in front of her moves nothing
+                    for (int c = 0; c < 3; c++) surroundLog[c] = held[c];
                     surroundSaid = $"the world about her shows {about.R:0.00}/{about.G:0.00}/{about.B:0.00} ({about.Pixels} px{(rowsDown ? ", copies top row first" : "")}) at strength {Strength:0.##}";
                 }
             }

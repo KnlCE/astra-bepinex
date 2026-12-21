@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System;
+using System.Collections.Generic;
 
 namespace Astra.Bridge
 {
@@ -20,7 +21,8 @@ namespace Astra.Bridge
         /// <summary>The picture's brightness about her (shown, sRGB luma) that leaves her as she is.</summary>
         public const double Reference = 0.42;
 
-        /// <summary>How far the brightness about her may move her (shown), before the strength.</summary>
+        /// <summary>How far the brightness about her may move her, before the strength: in SHOWN brightness
+        /// (sRGB), so in light (what reaches her engine, ^2.2) about ×0.70..×1.94, a channel's tint on top.</summary>
         public const double Darkest = 0.85, Brightest = 1.35;
 
         /// <summary>How much of the colour about her goes into her light's colour, and how far it may move
@@ -47,7 +49,9 @@ namespace Astra.Bridge
         public struct Reading
         {
             public bool Ok;
-            /// <summary>The mean colour about her, as shown (sRGB), and how many pixels it was read from.</summary>
+            /// <summary>The colour about her, as shown (sRGB): each channel's median over the pixels, so a patch
+            /// of bright sky or grass beside whoever stands in front of her does not pull it; and how many
+            /// pixels it was read from.</summary>
             public double R, G, B;
             public int Pixels;
         }
@@ -101,7 +105,9 @@ namespace Astra.Bridge
             double width = her.XMax - her.XMin, height = her.YMax - her.YMin;
             if (!(width > 0) || !(height > 0)) return default;
             double x0 = her.XMin - 0.5 * width, x1 = her.XMax + 0.5 * width, y0 = her.YMin - 0.25 * height, y1 = her.YMax;
-            double r = 0, g = 0, bl = 0;
+            var r = new List<double>();
+            var g = new List<double>();
+            var bl = new List<double>();
             int n = 0;
             for (int y = 0; y < h; y++)
             {
@@ -112,14 +118,21 @@ namespace Astra.Bridge
                     double u = (x + 0.5) / w;
                     if (u < x0 || u > x1) continue;
                     int i = (y * w + x) * 3;
-                    r += Shown(before[i], linearProject);
-                    g += Shown(before[i + 1], linearProject);
-                    bl += Shown(before[i + 2], linearProject);
+                    r.Add(Shown(before[i], linearProject));
+                    g.Add(Shown(before[i + 1], linearProject));
+                    bl.Add(Shown(before[i + 2], linearProject));
                     n++;
                 }
             }
             if (n < MinPixels) return new Reading { Pixels = n };
-            return new Reading { Ok = true, R = r / n, G = g / n, B = bl / n, Pixels = n };
+            return new Reading { Ok = true, R = Median(r), G = Median(g), B = Median(bl), Pixels = n };
+        }
+
+        static double Median(List<double> v)
+        {
+            v.Sort();
+            int n = v.Count;
+            return n % 2 == 1 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
         }
 
         static double Shown(float c, bool linearProject)

@@ -203,4 +203,43 @@ public class EffectsLawTests
         held.Clear();
         Assert.Equal(0, held.Count);
     }
+
+    /// <summary>Another picture: mid-tones that go across it instead of down it.</summary>
+    static float[] OtherWorld()
+    {
+        var p = new float[W * H * 3];
+        var rng = new Random(11);
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+            {
+                int i = (y * W + x) * 3;
+                float level = 0.05f + 0.8f * x / W + 0.1f * (float)rng.NextDouble();
+                p[i] = p[i + 1] = p[i + 2] = level;
+            }
+        return p;
+    }
+
+    [Fact]
+    public void Unrelated_pictures_that_pass_the_unrelated_line_still_give_no_reading()
+    {
+        // the copies are different pictures, close enough in brightness to stay under Unrelated: the
+        // spread of their ratios is what refuses them, so her light does not jump
+        var got = EffectsLaw.Measure(World(), OtherWorld(), W, H, null);
+        Assert.True(got.Apart < EffectsLaw.Unrelated, $"apart {got.Apart}");
+        Assert.False(got.Ok);
+        Assert.True(got.Spread > EffectsLaw.MaxSpread, $"spread {got.Spread}");
+    }
+
+    [Fact]
+    public void A_strong_even_darkening_just_under_the_unrelated_line_is_a_reading_held_to_the_floor()
+    {
+        // one number over the whole picture (×0.31: a mean log difference of 1.17) is a real grade: read,
+        // no spread, and her light goes no lower than MinGain
+        var before = World();
+        var got = EffectsLaw.Measure(before, Graded(before, 0.31f, 0.31f, 0.31f), W, H, null);
+        Assert.True(got.Ok, got.Why);
+        Assert.True(got.Apart > 1.1 && got.Apart < EffectsLaw.Unrelated, $"apart {got.Apart}");
+        Assert.True(got.Spread < 0.01, $"spread {got.Spread}");
+        Assert.All(EffectsLaw.LightGains(got.R, got.G, got.B, true), x => Assert.Equal(EffectsLaw.MinGain, x, 3));
+    }
 }
