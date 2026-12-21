@@ -91,7 +91,11 @@ public class SurroundLawTests
     public void A_dark_place_darkens_her_only_a_little()
     {
         var m = SurroundLaw.LightGain(0.05, 0.05, 0.05, strength: 1);
-        Assert.Equal(Math.Pow(SurroundLaw.Darkest, 2.2), m[0], 6);
+        Assert.Equal(Math.Pow(1 + (SurroundLaw.Darkest - 1) * SurroundLaw.DarkenMax, 2.2), m[0], 6);
+        var low = SurroundLaw.LightGain(0.05, 0.05, 0.05, strength: 0.3);
+        Assert.Equal(Math.Pow(1 + (SurroundLaw.Darkest - 1) * 0.3, 2.2), low[0], 6);
+        var bright = SurroundLaw.LightGain(0.9, 0.9, 0.9, strength: 1);
+        Assert.Equal(Math.Pow(SurroundLaw.Brightest, 2.2), bright[0], 6);
     }
 
     [Fact]

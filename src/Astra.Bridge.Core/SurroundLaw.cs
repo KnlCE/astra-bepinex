@@ -27,6 +27,10 @@ namespace Astra.Bridge
         /// any channel from neutral.</summary>
         public const double Tint = 0.55, TintMax = 0.15;
 
+        /// <summary>The most of the strength that may DARKEN her (a dark place, a channel the colour about her
+        /// lacks): a dark game's picture is dark by its own design, and she must stay readable in it.</summary>
+        public const double DarkenMax = 0.5;
+
         /// <summary>Fewer pixels than this about her and there is no reading.</summary>
         public const int MinPixels = 12;
 
@@ -127,7 +131,8 @@ namespace Astra.Bridge
         /// <summary>Her light's multiplier per channel (linear light) from the colour about her, as shown:
         /// its brightness against <see cref="Reference"/> held to <see cref="Darkest"/>..<see cref="Brightest"/>,
         /// its colour at <see cref="Tint"/> held to <see cref="TintMax"/>, both moved by
-        /// <paramref name="strength"/> (0 = none, 1 = all), then taken from shown to linear light.</summary>
+        /// <paramref name="strength"/> (0 = none, 1 = all; what would darken her by no more than
+        /// <see cref="DarkenMax"/>), then taken from shown to linear light.</summary>
         public static double[] LightGain(double r, double g, double b, double strength)
         {
             var m = new[] { 1.0, 1.0, 1.0 };
@@ -145,7 +150,8 @@ namespace Astra.Bridge
             double scale = shift > TintMax ? TintMax / shift : 1;
             for (int c = 0; c < 3; c++)
             {
-                double shown = 1 + (gain * (1 + (t[c] - 1) * scale) - 1) * strength;
+                double move = gain * (1 + (t[c] - 1) * scale) - 1;
+                double shown = 1 + move * (move < 0 ? Math.Min(strength, DarkenMax) : strength);
                 m[c] = Math.Max(EffectsLaw.MinGain, Math.Min(EffectsLaw.MaxGain, Math.Pow(Math.Max(shown, 1e-3), 2.2)));
             }
             return m;
