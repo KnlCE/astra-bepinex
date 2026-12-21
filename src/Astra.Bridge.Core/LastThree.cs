@@ -33,6 +33,20 @@ namespace Astra.Bridge
 
         public void Clear() => Count = next = 0;
 
+        /// <summary>Three zeros held (Count 3): from here on, only what passes in two of the next three moves
+        /// the median, the very first reading included (zero is neutral for a log gain).</summary>
+        public void Neutral()
+        {
+            Clear();
+            for (int i = 0; i < 3; i++) Add(0, 0, 0);
+        }
+
+        /// <summary>An empty hold, or (<paramref name="neutral"/>) one that starts at <see cref="Neutral"/>.</summary>
+        public LastThree(bool neutral = false)
+        {
+            if (neutral) Neutral();
+        }
+
         /// <summary>Per channel: the middle one of three, the mean of two, the one; zeros when none.</summary>
         public double[] Median()
         {

@@ -266,4 +266,21 @@ public class EffectsLawTests
         held.Hold();
         Assert.Equal(before, held.Median());
     }
+
+    [Fact]
+    public void After_a_start_only_what_passes_twice_moves_her()
+    {
+        // a new scene or camera starts the effects' hold at neutral: the first reading to pass (×0.31, the
+        // copies just under Unrelated) and a refusal leave her at ×1; two passes move her
+        double dark = Math.Log(0.31);
+        var held = new LastThree(neutral: true);
+        Assert.Equal(3, held.Count);
+        held.Add(dark, dark, dark);
+        held.Hold();
+        Assert.Equal(new double[3], held.Median());
+        held.Neutral();
+        held.Add(dark, dark, dark);
+        held.Add(dark, dark, dark);
+        Assert.All(held.Median(), x => Assert.Equal(dark, x, 9));
+    }
 }

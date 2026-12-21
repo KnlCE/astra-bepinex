@@ -46,7 +46,7 @@ namespace Astra.Unity
         bool firstSaid, orderSaid, unrelatedSaid, gotOne, pairFlipped, rowsDown;
         readonly double[] logGain = new double[3]; // smoothed log of Gain, per channel
         readonly double[] effectsLog = new double[3], surroundLog = new double[3]; // the two parts' targets
-        readonly LastThree effectsHeld = new LastThree(); // the effects' last readings (logs): their median is the target
+        readonly LastThree effectsHeld = new LastThree(neutral: true); // the effects' last readings (logs), from neutral: their median is the target
         readonly LastThree surroundHeld = new LastThree(); // the same for the light about her
         bool unevenSaid;
         readonly float[] b = new float[W * H * 3], a = new float[W * H * 3];
@@ -143,7 +143,7 @@ namespace Astra.Unity
             attached = null;
             Gain = Vector3.one;
             for (int c = 0; c < 3; c++) logGain[c] = effectsLog[c] = surroundLog[c] = 0;
-            effectsHeld.Clear();
+            effectsHeld.Neutral();
             surroundHeld.Clear();
             gotOne = false;
 #if !IL2CPP
@@ -213,7 +213,7 @@ namespace Astra.Unity
                 gaveUp = true;
                 Gain = Vector3.one;
                 for (int c = 0; c < 3; c++) logGain[c] = effectsLog[c] = surroundLog[c] = 0;
-                effectsHeld.Clear();
+                effectsHeld.Neutral();
                 surroundHeld.Clear();
                 Note?.Invoke($"reading the game's picture held its frame {stallMs:0.#} ms, {ReadPace.GiveUpAfter} times in a row: the picture match stops here, her light is the game's light values");
                 return;
