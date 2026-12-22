@@ -3,6 +3,12 @@ using System;
 using Astra.Bridge;
 using Xunit;
 
+/// <summary>Her top speed (<see cref="GaitLaw.Top"/>) is one for the process: the tests that set it run by
+/// themselves, after the others, which read it.</summary>
+[CollectionDefinition("sets her top speed", DisableParallelization = true)]
+public class SetsHerTopSpeed { }
+
+[Collection("sets her top speed")]
 public class HurryLawTests
 {
     const float Dt = 1 / 60f, Start = 4, Far = 30;
@@ -36,7 +42,7 @@ public class HurryLawTests
     [Fact]
     public void After_a_player_she_cannot_catch_a_small_her_keeps_her_own_pace()
     {
-        // PEAK's run is about 5 units/s, hers at half her size 2: hurrying (3) would only patter behind them.
+        // A player runs about 5 units/s, she at half her size 2: hurrying (3) would only patter behind them.
         var (steps, _, apart, _) = Chase(0.5f, 5, 5, 60);
         Assert.True(steps < 1.02f, $"her legs went {steps} times as often as at her run");
         Assert.True(apart > Far, $"never put beside them: {apart} off");
@@ -67,6 +73,47 @@ public class HurryLawTests
             float now = hurry.Step(0.5f, you, 0, 20, 2, Start, Far, Dt);
             Assert.True(Math.Abs(now - was) <= HurryLaw.Eases * Dt + 1e-5f, $"from {was} to {now}");
             was = now;
+        }
+    }
+
+    [Fact]
+    public void At_100_percent_her_speed_after_a_player_is_what_it_was_before_there_was_a_size()
+    {
+        // The same chase with and without the size's own multiplications: frame by frame the same speed.
+        float top = GaitLaw.Top;
+        try
+        {
+            foreach (float scale in new[] { 0.8f, 1f, 1.3f })
+            {
+                var hurry = new HurryLaw();
+                float you = 25, h1 = 0, s1 = 0, c1 = 0, h2 = 0, s2 = 0, c2 = 0, her = 0;
+                for (int i = 0; i < 1800; i++)
+                {
+                    you += (i / 300 % 2 == 0 ? 5f : 0f) * Dt;
+                    float run = GaitLaw.TopFor(scale * GaitLaw.PaceAt(1), 7);
+                    run *= hurry.Step(1, you, 0, you - her, run, Start, Far, Dt);
+                    GaitLaw.Top = GaitLaw.TopFor(run / GaitLaw.RunTop, 7);
+                    GaitLaw.Step(ref h1, ref s1, ref c1, 10, 0, Dt);
+                    GaitLaw.Top = GaitLaw.TopFor(scale, 7);
+                    GaitLaw.Step(ref h2, ref s2, ref c2, 10, 0, Dt);
+                    Assert.Equal(s2, s1, 4);
+                    her += s1 * Dt;
+                }
+            }
+        }
+        finally { GaitLaw.Top = top; }
+    }
+
+    [Fact]
+    public void The_engine_can_step_to_every_speed_of_hers_without_a_slide()
+    {
+        // Its walk and run play at her speed over her size, a run of 3 at up to twice its tempo: past 6 of her own
+        // metres a second its feet would slide. (astra-companion: the built-in set's states.move.)
+        const float slides = 3f * 2;
+        for (float size = 0.5f; size <= 2.001f; size += 0.05f)
+        {
+            float most = size < 1 ? Math.Min(HurryLaw.Most, 1 / size) : 1;
+            Assert.True(GaitLaw.RunTop * GaitLaw.PaceAt(size) * most / size <= slides + 0.001f, $"at {size}");
         }
     }
 
