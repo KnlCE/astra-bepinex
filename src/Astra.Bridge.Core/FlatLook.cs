@@ -38,5 +38,23 @@ namespace Astra.Bridge
         /// least the shape. The tallest and not the present one, or she would swell with every pose.</summary>
         internal static float Tall(float seen, float picture, float shape) =>
             Math.Max(shape, Math.Max(seen, Math.Min(picture, Tallest * shape)));
+
+        /// <summary>
+        /// When the player's height may be read off their picture: once they have stood without rising or sinking for
+        /// <see cref="Settles"/>. In a jump the picture and the shape are of different moments, and the gap between
+        /// them reads as height.
+        /// </summary>
+        internal struct Calm
+        {
+            internal const float Settles = 0.2f;
+            float lastY, still;
+
+            internal bool Step(float feetY, bool grounded, float shape, float dt)
+            {
+                still = grounded && Math.Abs(feetY - lastY) < 0.005f * shape ? still + dt : 0;
+                lastY = feetY;
+                return still >= Settles;
+            }
+        }
     }
 }

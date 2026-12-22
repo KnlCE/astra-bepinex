@@ -70,13 +70,14 @@ namespace Astra.Unity
 
         /// <summary>Their height as drawn (<see cref="FlatLook.Tall"/>), and when the picture is looked at again.</summary>
         float drawn, nextPicture;
+        FlatLook.Calm calm;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         PlayerInfo FlatInfo()
         {
             flat.Read(out var feet, out float height);
             bool grounded = flat.Grounded(Time.deltaTime);
-            if (grounded && Time.unscaledTime >= nextPicture)
+            if (calm.Step(feet.y, grounded, height, Time.deltaTime) && Time.unscaledTime >= nextPicture)
             {
                 nextPicture = Time.unscaledTime + 0.25f;
                 var picture = WorldCard.Body(player);

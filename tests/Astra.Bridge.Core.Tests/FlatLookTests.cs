@@ -32,5 +32,21 @@ namespace Astra.Bridge.Tests
             Assert.Equal(2.56f, FlatLook.Tall(tall, 9f, 1.28f));    // an effect drawn with them
             Assert.Equal(1.28f, FlatLook.Tall(0, 0.9f, 1.28f));     // a picture lower than the shape
         }
+
+        [Fact]
+        public void The_height_is_read_only_while_they_stand_and_not_at_a_take_off_or_a_landing()
+        {
+            const float dt = 1 / 60f;
+            var calm = new FlatLook.Calm();
+            bool any = false;
+            for (int i = 0; i <= 60; i++)
+            {
+                float t = i / 60f, y = 12 * t * (1 - t);
+                any |= calm.Step(y, y < 0.3f, 1.6f, dt);    // called standing a little above the ground too
+            }
+            Assert.False(any);
+            for (int i = 0; i < 20; i++) any |= calm.Step(0, true, 1.6f, dt);
+            Assert.True(any);
+        }
     }
 }
