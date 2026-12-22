@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MIT
+using Xunit;
+
+namespace Astra.Bridge.Tests
+{
+    public class FlatLookTests
+    {
+        [Fact]
+        public void A_curtain_hung_on_the_player_is_not_their_body()
+        {
+            var look = FlatLook.At(0.5f, 1.28f);
+            Assert.True(look.Better(0.4f, 0.4f));   // a hand
+            Assert.False(look.Better(60, 40));      // a black screen over everything
+            Assert.True(look.Better(1.1f, 2.2f));   // the body, taller than its shape
+            Assert.False(look.Better(0.6f, 0.6f));  // a spark
+        }
+
+        [Fact]
+        public void With_no_shape_known_the_largest_part_is_the_body()
+        {
+            var look = FlatLook.At(0, 0);
+            Assert.True(look.Better(1, 2));
+            Assert.True(look.Better(3, 5));
+        }
+
+        [Fact]
+        public void The_height_is_the_pictures_and_does_not_change_with_the_pose()
+        {
+            float tall = FlatLook.Tall(0, 2.27f, 1.28f);
+            Assert.Equal(2.27f, tall);
+            Assert.Equal(2.27f, FlatLook.Tall(tall, 1.7f, 1.28f));  // crouched
+            Assert.Equal(2.56f, FlatLook.Tall(tall, 9f, 1.28f));    // an effect drawn with them
+            Assert.Equal(1.28f, FlatLook.Tall(0, 0.9f, 1.28f));     // a picture lower than the shape
+        }
+    }
+}

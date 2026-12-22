@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MIT
+using System;
+
+namespace Astra.Bridge
+{
+    /// <summary>
+    /// What of a 2D game's player is the player: the picture whose layer she shares, and the height she is sized
+    /// to. Games hang curtains, glows and effects on their player, and give them a collision shape often half as
+    /// tall as what is drawn. Pure.
+    /// </summary>
+    internal struct FlatLook
+    {
+        /// <summary>A part longer than this many of the player's shapes is no part of their body.</summary>
+        internal const float Curtain = 4f;
+        /// <summary>A picture taller than this many shapes counts as this many: the rest is an effect.</summary>
+        internal const float Tallest = 2f;
+
+        /// <summary>The longest a part may be, units; the largest part so far.</summary>
+        float limit, most;
+
+        /// <summary>Begin a look at the parts of a player whose shape is this wide and tall; 0 when unknown.</summary>
+        internal static FlatLook At(float width, float height)
+        {
+            float side = Math.Max(width, height);
+            return new FlatLook { limit = side > 0 ? Curtain * side : float.MaxValue };
+        }
+
+        /// <summary>This part is the player's body as far as seen: the largest yet that is not a curtain.</summary>
+        internal bool Better(float width, float height)
+        {
+            float size = width * height;
+            if (size <= most || Math.Max(width, height) > limit) return false;
+            most = size;
+            return true;
+        }
+
+        /// <summary>Their height: the tallest picture seen while they stood (<paramref name="seen"/>, 0 for none), at
+        /// least the shape. The tallest and not the present one, or she would swell with every pose.</summary>
+        internal static float Tall(float seen, float picture, float shape) =>
+            Math.Max(shape, Math.Max(seen, Math.Min(picture, Tallest * shape)));
+    }
+}

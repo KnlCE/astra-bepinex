@@ -177,33 +177,29 @@ namespace Astra.Unity
             beside = found;
         }
 
-        /// <summary>What draws the player themselves: their own object's picture, else the largest of its parts. A
-        /// part many times their size is a curtain or a glow a game hangs on them, on a layer of its own.</summary>
+        /// <summary>What draws the player themselves: their own object's picture, else the largest of its parts
+        /// (<see cref="FlatLook"/>).</summary>
         internal static Renderer Body(GameObject player)
         {
             if (player == null) return null;
             var own = Compat.Get<Renderer>(player);
             if (own != null && own.enabled && own.bounds.size.y > 0) return own;
-            float limit = float.MaxValue;
-            if (Compat.Exists<Collider2D>()) limit = PartLimit(player);
+            var look = Compat.Exists<Collider2D>() ? LookAt(player) : FlatLook.At(0, 0);
             Renderer found = null;
-            float most = 0;
             foreach (var r in player.GetComponentsInChildren<Renderer>())
             {
                 if (r == null || !r.enabled) continue;
-                float size = r.bounds.size.x * r.bounds.size.y;
-                if (size <= most || Mathf.Max(r.bounds.size.x, r.bounds.size.y) > limit) continue;
-                most = size;
-                found = r;
+                var size = r.bounds.size;
+                if (look.Better(size.x, size.y)) found = r;
             }
             return found;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static float PartLimit(GameObject player)
+        static FlatLook LookAt(GameObject player)
         {
             var body = Compat.Get<Collider2D>(player);
-            return body != null ? 4 * Mathf.Max(body.bounds.size.x, body.bounds.size.y) : float.MaxValue;
+            return body != null ? FlatLook.At(body.bounds.size.x, body.bounds.size.y) : FlatLook.At(0, 0);
         }
 
         void Ensure()
