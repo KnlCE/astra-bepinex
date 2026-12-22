@@ -101,6 +101,11 @@ namespace Astra.Unity
         /// (<see cref="Sh"/>): skipped for the rest of the run — with no ambient probe, her ambient comes
         /// from <see cref="RenderSettings"/>' ambient COLOURS.</summary>
         static bool noLocalProbes, noAmbientProbe;
+#if IL2CPP
+        // The game's build removed the managed side of the read: it goes through the engine's own call
+        // (ShNative) from then on.
+        static bool nativeLocal, nativeAmbient;
+#endif
 
         /// <summary>HDRP's fog between the camera and the point given (her chest), as one exponential fog
         /// (<see cref="Physical"/> only — Built-in/URP read <c>RenderSettings.fog</c> directly): its
@@ -139,6 +144,20 @@ namespace Astra.Unity
         /// scaled by it, because URP applies it to the whole picture after grading, downstream of
         /// every one of these readings.</summary>
         public float PostExposure { get; set; } = 1f;
+
+        /// <summary>What the game's image effects do to light, per channel, where she is drawn after them
+        /// (<see cref="PictureGrade"/>; 1, 1, 1 elsewhere): every light value this feed sends — the sun's and
+        /// a lamp's colour and intensity, the ambient and its cube, the fog colour — is multiplied by it, so
+        /// her engine lights her as the game's grade, exposure and tonemapper would show her.</summary>
+        public Vector3 Grade { get; set; } = Vector3.one;
+
+        /// <summary>The engine takes <see cref="Grade"/> as <c>light.gain</c> (its <c>caps</c> has
+        /// <c>light.gain</c>): sent as it is, it lands on her AFTER her band. False = an older engine,
+        /// where it goes into the light values instead, and her band's curve flattens it.</summary>
+        public bool GainField { get; set; }
+        readonly List<Lamp> gradedLamps = new List<Lamp>();
+        readonly List<Sun> gradedSuns = new List<Sun>();
+        readonly Vec3[] gradedCube = new Vec3[6];
 
         /// <summary>What she was lit with last, for the log: one line a player can paste.</summary>
         public string Summary { get; private set; }
@@ -245,7 +264,12 @@ namespace Astra.Unity
                 b += f.Z / 6;
             }
             Fog? fog = SendFog ? BuildFog(s, open, r, g, b, chest) : null;
-            string json = Messages.Light(s, new Vec3(Fine(r), Fine(g), Fine(b)), cube, lamps, ambientSrc, open, suns, look, fog);
+            string json = Grade == Vector3.one
+                ? Messages.Light(s, new Vec3(Fine(r), Fine(g), Fine(b)), cube, lamps, ambientSrc, open, suns, look, fog)
+                : GainField
+                    ? Messages.Light(s, new Vec3(Fine(r), Fine(g), Fine(b)), cube, lamps, ambientSrc, open, suns, look, fog,
+                        new Vec3(Grade.x, Grade.y, Grade.z))
+                    : GradedLight(s, new Vec3(r, g, b), ambientSrc, open, look, fog);
             if (wantSummary)
             {
                 int held = 0;
@@ -262,7 +286,9 @@ namespace Astra.Unity
                               $" colour {fog.Value.Color.X:0.####}/{fog.Value.Color.Y:0.####}/{fog.Value.Color.Z:0.####}" : "") +
                           (Physical ? $", exposure {Exposure:0.######}" : "") +
                           (Detail && lampNotes.Count > 0 ? $"; lamps: {string.Join(", ", lampNotes)}" : "") +
-                          (PostExposure != 1f ? $", post-exposure ×{PostExposure:0.###}" : "");
+                          (PostExposure != 1f ? $", post-exposure ×{PostExposure:0.###}" : "") +
+                          (Grade != Vector3.one ? $", the game's picture ×{Grade.x:0.##}/{Grade.y:0.##}/{Grade.z:0.##}" +
+                              (GainField ? " (on her after her band)" : " (in the light values)") : "");
             }
             if (json == null || json == last) return null;
             last = json;
@@ -600,7 +626,7 @@ namespace Astra.Unity
             {
                 try
                 {
-                    c = Sh.Local(at, probeDirections);
+                    c = LocalProbes(at);
                     if (c != null) ambientSrc = "local";
                 }
                 catch (Exception e) when (Compat.Stripped(e))
@@ -614,7 +640,7 @@ namespace Astra.Unity
             {
                 try
                 {
-                    c = Sh.Global(probeDirections);
+                    c = AmbientProbe();
                     ambientSrc = Physical ? "none" : "global";
                 }
                 catch (Exception e) when (Compat.Stripped(e))
@@ -630,6 +656,48 @@ namespace Astra.Unity
                 c = new Color[probeDirections.Length];
             }
             return c;
+        }
+
+        /// <summary>Light probes at <paramref name="at"/> (<see cref="Sh.Local"/>). IL2CPP: where the game's
+        /// build removed the managed side, through the engine's own call (<see cref="ShNative"/>); only
+        /// when that fails too does the caller give the probes up.</summary>
+        Color[] LocalProbes(Vector3 at)
+        {
+#if IL2CPP
+            if (nativeLocal) return ShNative.Local(at, probeDirections);
+            try
+            {
+                return Sh.Local(at, probeDirections);
+            }
+            catch (Exception e) when (Compat.Stripped(e))
+            {
+                nativeLocal = true;
+                Note?.Invoke($"this game's build removed reading its light probes ({e.GetType().Name}): read through the engine's own call");
+                return ShNative.Local(at, probeDirections);
+            }
+#else
+            return Sh.Local(at, probeDirections);
+#endif
+        }
+
+        /// <summary>The scene's ambient probe (<see cref="Sh.Global"/>), as <see cref="LocalProbes"/>.</summary>
+        Color[] AmbientProbe()
+        {
+#if IL2CPP
+            if (nativeAmbient) return ShNative.Global(probeDirections);
+            try
+            {
+                return Sh.Global(probeDirections);
+            }
+            catch (Exception e) when (Compat.Stripped(e))
+            {
+                nativeAmbient = true;
+                Note?.Invoke($"this game's build removed its ambient probe ({e.GetType().Name}): read through the engine's own call");
+                return ShNative.Global(probeDirections);
+            }
+#else
+            return Sh.Global(probeDirections);
+#endif
         }
 
         /// <summary>A game's Trilight toward <paramref name="directions"/> (<see cref="AmbientLaw.Band"/>):
@@ -1003,5 +1071,53 @@ namespace Astra.Unity
         /// <summary>Four decimals for the ambient: a cave's is a few thousandths in linear light, and two
         /// decimals would round it to black.</summary>
         static double Fine(double v) => Math.Round(v, 4);
+
+        /// <summary>The light message with every value through <see cref="Grade"/>, for an engine without
+        /// <c>light.gain</c>: its band's curve then flattens the grade (×1.5 came out +18% in a room).</summary>
+        string GradedLight(Sun? sun, Vec3 ambient, string ambientSrc, double? open, Look? look, Fog? fog)
+        {
+            for (int i = 0; i < 6; i++) gradedCube[i] = Graded(cube[i]);
+            gradedLamps.Clear();
+            foreach (var l in lamps)
+            {
+                var g = l;
+                Graded(ref g.Color, ref g.Intensity, double.MaxValue);
+                gradedLamps.Add(g);
+            }
+            gradedSuns.Clear();
+            foreach (var x in suns)
+            {
+                var g = x;
+                Graded(ref g.Color, ref g.Intensity, MaxLight);
+                gradedSuns.Add(g);
+            }
+            if (sun is Sun one)
+            {
+                Graded(ref one.Color, ref one.Intensity, MaxLight);
+                sun = one;
+            }
+            if (fog is Fog f)
+            {
+                f.Color = Graded(f.Color);
+                fog = f;
+            }
+            return Messages.Light(sun, Graded(ambient), gradedCube, gradedLamps, ambientSrc, open, gradedSuns, look, fog);
+        }
+
+        /// <summary>A colour of light (the ambient's, the fog's) through <see cref="Grade"/>.</summary>
+        Vec3 Graded(Vec3 c) => new Vec3(
+            Fine(Math.Min(MaxLight, c.X * Grade.x)), Fine(Math.Min(MaxLight, c.Y * Grade.y)), Fine(Math.Min(MaxLight, c.Z * Grade.z)));
+
+        /// <summary>A sun's or lamp's normalised colour (its brightest channel 1) and intensity through
+        /// <see cref="Grade"/>: the colour stays normalised, the rest goes into the intensity (a sun's
+        /// held to <paramref name="cap"/>, the engine's 0..16; a lamp's has none).</summary>
+        void Graded(ref Vec3 color, ref double intensity, double cap)
+        {
+            double r = color.X * Grade.x, g = color.Y * Grade.y, b = color.Z * Grade.z;
+            double top = Math.Max(r, Math.Max(g, b));
+            if (!(top > 0)) return;
+            color = new Vec3(Quantise(r / top), Quantise(g / top), Quantise(b / top));
+            intensity = Quantise(Math.Min(cap, intensity * top));
+        }
     }
 }

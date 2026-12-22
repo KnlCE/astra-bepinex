@@ -148,6 +148,7 @@ namespace Astra.Unity
                 {
                     compositor.Bind(shots, settings, ViewOf, cam => cam == main);
                     compositor.Note = m => log.LogInfo("compositor: " + m);
+                    compositor.Grade.Note = m => log.LogInfo(m);
                     // Driver.Bones.cs: the items held in her hand follow each main picture taken.
                     compositor.MainTaken = PlaceHeld;
                     Runtime.Bone = TryBone;
@@ -364,6 +365,7 @@ namespace Astra.Unity
                 RoamRadius = Settings.Pick(settings.RoamRadius, d?.RoamRadius),
             };
             frame.Default = follow;
+            if (compositor != null) compositor.Defaults = d;
             frame.Paths = integration?.PathHint;
             frame.Doors = integration?.DoorHint;
             follow.Verbose = settings.FollowLog.Value;

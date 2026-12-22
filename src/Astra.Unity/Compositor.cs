@@ -51,6 +51,9 @@ namespace Astra.Unity
         bool disposed;
         CameraFeed shots;
         Settings settings;
+
+        /// <summary>The integration's defaults (its MatchEffects, MatchLight), set by the driver each frame.</summary>
+        internal Astra.Sdk.IntegrationDefaults Defaults { get; set; }
         Func<Camera, int> viewOf = _ => 0;
         Func<Camera, bool> isMain = _ => true;
 
@@ -167,6 +170,9 @@ namespace Astra.Unity
         /// (−1 before the first): 0 means Astra drew an EMPTY picture — she is out of the view it was
         /// drawn for.</summary>
         public float Coverage { get; private set; } = -1;
+
+        /// <summary>What the game's image effects do to its picture, while she is drawn after them (Built-in).</summary>
+        public PictureGrade Grade { get; } = new PictureGrade();
 
 #if !IL2CPP
         /// <summary>A tester's measure of her brightness against the picture about her (HDRP's pass reads it;
@@ -701,6 +707,13 @@ namespace Astra.Unity
             int foreign = inside && order != "before" && order != "after" ? ForeignBeforeAlpha(cam) : 0;
             bool beforeAlpha = inside && order != "after" && (order == "before" || foreign == 0);
             var evt = !inside ? CameraEvent.AfterImageEffects : beforeAlpha ? CameraEvent.BeforeForwardAlpha : CameraEvent.AfterForwardAlpha;
+            // After the image effects their grade, exposure and tonemapper never reach her picture: what they
+            // do to the game's own picture is measured, and her light follows it (PictureGrade).
+            // The world about her in the same picture moves her light part of the way there (MatchLight).
+            Grade.Effects = Settings.Pick(settings.MatchEffects, Defaults?.MatchEffects);
+            Grade.Strength = Mathf.Clamp01(Settings.Pick(settings.MatchLight, Defaults?.MatchLight));
+            if (!inside && (Grade.Effects || Grade.Strength > 0f)) Grade.Attach(cam);
+            else Grade.Detach();
             if (attached != cam || attachedEvt != evt)
             {
                 DetachBuiltIn();
@@ -788,6 +801,7 @@ namespace Astra.Unity
             }
             attached = null;
             addedDepthBit = false;
+            Grade.Detach();
         }
 
         /// <summary>
