@@ -141,7 +141,7 @@ namespace Astra.Unity
         WallSpot? wall;
         RestPhase rest;
         string restToken;
-        float restLeft;
+        float restLeft, restStill;
         // She has been told to sit down and not yet to get up; and through which cues.
         Cues restCues;
 
@@ -653,10 +653,14 @@ namespace Astra.Unity
             switch (away.Pick(rng.NextDouble()))
             {
                 case Pastime.Rest:
-                    away.Began();
                     var you = f.Player.Value.Feet;
                     // (On something that moves, a ship, only where she stands: the wall would go on without her walk.)
-                    if (her.Carrier == null && WallSpot.Find(f, feet, her.Position, you, f.Scale, s.KeepDistance, Mathf.Max(s.RoamRadius * 1.3f, s.KeepDistance + 1f), Range(0, 360f), out var spot)
+                    if (her.Carrier != null)
+                    {
+                        if (!WallSpot.Room(f, feet, her.Position, her.Facing, f.Scale)) return false;
+                        SitDown(f, RestLaw.Floor);
+                    }
+                    else if (WallSpot.Find(f, feet, her.Position, you, f.Scale, s.KeepDistance, Mathf.Max(s.RoamRadius * 1.3f, s.KeepDistance + 1f), Range(0, 360f), out var spot)
                         && WalkableTo(f, feet, her.Position, spot.At) && ClearTo(f, her.Position, spot.At))
                     {
                         wall = spot;
@@ -668,7 +672,27 @@ namespace Astra.Unity
                         roamLeft = 10f;
                         if (Verbose) Note?.Invoke($"rest: you have been away {away.AwayFor:0} s; off to a wall ({restToken})");
                     }
-                    else SitDown(f, RestLaw.Floor);
+                    else
+                    {
+                        // Where she stands: half turned to you, whichever way there is room for her legs.
+                        var toYou = Horizontal(you - her.Position);
+                        if (toYou == Vector3.zero) toYou = her.Facing;
+                        float turn = Range(25f, 55f) * (rng.NextDouble() < 0.5 ? -1 : 1);
+                        wall = null;
+                        foreach (float more in SitTurns)
+                        {
+                            var facing = Quaternion.AngleAxis(turn * more, Vector3.up) * toYou;
+                            if (!WallSpot.Room(f, feet, her.Position, facing, f.Scale)) continue;
+                            wall = new WallSpot { At = her.Position, Facing = facing };
+                            break;
+                        }
+                        if (wall == null) return false;
+                        restToken = RestLaw.Floor;
+                        mode = Mode.Rest;
+                        rest = RestPhase.Back;
+                        restLeft = 3f;
+                    }
+                    away.Began();
                     return true;
                 case Pastime.Play:
                     f.Cues.Trigger(RestLaw.Play);
@@ -678,6 +702,8 @@ namespace Astra.Unity
                     return false;
             }
         }
+
+        static readonly float[] SitTurns = { 1f, -1f, 2.2f, -2.2f };
 
         /// <summary>Nothing her step would meet on the straight way to <paramref name="to"/>, short of the wall there.</summary>
         static bool ClearTo(FrameContext f, Vector3 from, Vector3 to)
@@ -691,6 +717,7 @@ namespace Astra.Unity
         {
             mode = Mode.Rest;
             rest = RestPhase.Down;
+            restStill = 0;
             restLeft = Range(RestLaw.Shortest, RestLaw.Longest);
             restCues = f.Cues;
             f.Cues.Trigger(token);
@@ -717,8 +744,10 @@ namespace Astra.Unity
                 var to = wall.Value;
                 at = Vector3.MoveTowards(at, new Vector3(to.At.x, at.y, to.At.z), 0.45f * dt);
                 her.Facing = Vector3.RotateTowards(her.Facing, to.Facing, 2.8f * dt, 0f);
+                bool there = new Vector3(to.At.x - at.x, 0, to.At.z - at.z).magnitude < 0.005f && Vector3.Angle(her.Facing, to.Facing) < 0.5f;
+                restStill = there ? restStill + dt : 0;
                 if (leave || restLeft <= 0) BeginIdle(lookAround: false);
-                else if (new Vector3(to.At.x - at.x, 0, to.At.z - at.z).magnitude < 0.005f && Vector3.Angle(her.Facing, to.Facing) < 0.5f) SitDown(f, restToken);
+                else if (restStill > RestLaw.Still) SitDown(f, restToken);
             }
             else if (rest == RestPhase.Down)
             {

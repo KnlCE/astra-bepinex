@@ -34,8 +34,11 @@ namespace Astra.Bridge
         internal const float Every = 45f, Shortest = 45f, Longest = 130f;
         /// <summary>How long she stands for something of her own (the longest, a song).</summary>
         internal const float PlayFor = 20f;
+        /// <summary>She has stood this long before she sits: told so while she still walks up to her spot, her set
+        /// would not take it (its rests begin from standing).</summary>
+        internal const float Still = 0.5f;
         /// <summary>She gets up this long before she walks (they run off: at once).</summary>
-        internal const float GetUp = 1.5f;
+        internal const float GetUp = 2.2f;
         /// <summary>From a wall, her feet: her set's wall poses have her back this far behind them, units at her
         /// authored size.</summary>
         internal const float WallBack = 0.36f;

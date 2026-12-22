@@ -5,7 +5,8 @@ using UnityEngine;
 
 namespace Astra.Unity
 {
-    /// <summary>A wall near her to rest at, her back to it: found with the game's own colliders.</summary>
+    /// <summary>Where she sits down: a wall near her, her back to it, or the open floor (<see cref="Room"/>). Found
+    /// with the game's own colliders.</summary>
     struct WallSpot
     {
         /// <summary>Where her feet go, and the way she faces there (off the wall).</summary>
@@ -38,6 +39,7 @@ namespace Astra.Unity
                 var at = foot + n * (RestLaw.WallBack * scale);
                 if (!f.SupportBelow(at + Vector3.up * 0.6f, 1.2f, feet.Radius, out var ground) || Mathf.Abs(ground.point.y - her.y) > 0.15f) continue;
                 at.y = ground.point.y;
+                if (!Room(f, feet, at, n, scale)) continue;
                 var off = new Vector3(at.x - player.x, 0, at.z - player.z).magnitude;
                 float apart = new Vector3(her.x - player.x, 0, her.z - player.z).magnitude;
                 if (off > far || !StandLaw.StrollKeepsClear(StandLaw.Nearest(her.x, her.z, at.x, at.z, player.x, player.z), apart, keep)) continue;
@@ -45,6 +47,29 @@ namespace Astra.Unity
                 spot = new WallSpot { At = at, Facing = n, Tall = Flat(f, foot, n, High, scale) };
             }
             return best < float.MaxValue;
+        }
+
+        /// <summary>
+        /// Room to sit at <paramref name="at"/> (her feet) facing <paramref name="facing"/>: the floor goes on under
+        /// her legs and to her sides, about as high (not the lid of a box she strolled onto, not a kerb's edge), and
+        /// nothing stands where her legs and her elbows go.
+        /// </summary>
+        internal static bool Room(FrameContext f, Footing feet, Vector3 at, Vector3 facing, float scale)
+        {
+            var across = new Vector3(facing.z, 0, -facing.x);
+            for (int side = -1; side <= 1; side++)
+                for (int row = 0; row < 3; row++)
+                {
+                    if (side != 0 && row == 2) continue; // her feet are the farthest, and in the middle
+                    var off = across * (0.3f * scale * side) + facing * ((row == 2 ? 0.75f : 0.4f * row) * scale);
+                    float slope = (0.04f + 0.2f * off.magnitude / scale) * scale;
+                    if (!f.SupportBelow(at + off + Vector3.up * (0.6f * scale), 1.2f * scale, feet.Radius, out var ground) || Mathf.Abs(ground.point.y - at.y) > slope) return false;
+                }
+            const float Limb = 0.12f;
+            Vector3 low = at + Vector3.up * (0.34f * scale), high = at + Vector3.up * (0.75f * scale);
+            return !f.CapsuleCast(low, high, Limb * scale, facing, 0.6f * scale, out _)
+                && !f.CapsuleCast(low, high, Limb * scale, across, 0.25f * scale, out _)
+                && !f.CapsuleCast(low, high, Limb * scale, -across, 0.25f * scale, out _);
         }
 
         /// <summary>The wall runs straight across her back at <paramref name="height"/>.</summary>
