@@ -97,7 +97,7 @@ namespace Astra.Unity
             // Her light first, as an optional part outside the fence. An engine that named its caps and
             // left "light" off cannot read the message at all; one that never said caps (today's
             // behaviour) gets it as always.
-            if (!hidden && her.Placed && settings.SendLight.Value && link.Supports("light")) lighting.Run(sendLight ??= SendLight, cam, warn);
+            if (!hidden && !flat && her.Placed && settings.SendLight.Value && link.Supports("light")) lighting.Run(sendLight ??= SendLight, cam, warn);
             Fenced("send", () =>
             {
                 if (!her.Placed) return;
@@ -105,7 +105,7 @@ namespace Astra.Unity
                 if (integration != null) SendCues(integration.Cues);
                 if (hidden) return;
                 parameters.Clear();
-                parameters.Set(ParamDecl.Speed.Name, new Vector3(velocity.x, 0, velocity.z).magnitude).Set(ParamDecl.Airborne.Name, her.Airborne);
+                parameters.Set(ParamDecl.Speed.Name, new Vector3(velocity.x, flat && !her.Airborne ? velocity.y : 0, velocity.z).magnitude).Set(ParamDecl.Airborne.Name, her.Airborne);
                 parameters.MergeFrom(frame.Params);
                 // Her carrier and a cut go only to an engine that named "carrier". A placement after frames
                 // that sent none (hidden, not placed) is a cut too: what she moved meanwhile is no swing.
@@ -124,13 +124,15 @@ namespace Astra.Unity
                 }, parameters));
                 cutOwed = false;
                 placedFrame = Time.frameCount;
-                SendCamera(cam); // LAST: it commits the frame
+                if (flat) Send(shots.Message(card.LensOn(cam, her.Position, HerHeight * scale, settings.MaxPictureHeight.Value)));
+                else SendCamera(cam); // LAST: it commits the frame
                 lastSent = Time.unscaledTime;
             });
             // Her shadow, before this camera draws its shadow maps: the game's own lights cast it. Off,
             // she has none: the caster is taken out of the scene.
             casting.Run(updateShadow ??= UpdateShadow, cam, warn, dropShadow ??= DropShadow);
-            if (compositor == null || faulted || hidden) return;
+            if (flat || cardShown) showing.Run(showCard ??= ShowCard, cam, warn, card.Dispose);
+            if (compositor == null || faulted || hidden || flat) return;
             // URP 17: her pass goes INTO this camera's render graph (the only place its depth exists).
             // HDRP: her custom pass rides on this camera (attached once per main camera).
             // Why she is not (the adapter left out at load, or stood down since) is said where it is

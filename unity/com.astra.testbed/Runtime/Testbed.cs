@@ -27,6 +27,7 @@ using UnityEngine.Rendering;
 /// <c>-astraForeignBuffer</c> (with the glass scene): the camera also runs a command buffer of the
 /// "game's" own before its transparent objects (Built-in BeforeForwardAlpha), painting a red stain
 /// over her legs, the way ULTRAKILL composites its blood there.
+/// <c>-astraScene flat</c> and <c>flat-deep</c> are a 2D game: <see cref="FlatScene"/>.
 /// </para>
 /// </summary>
 public sealed class Testbed : MonoBehaviour
@@ -45,6 +46,8 @@ public sealed class Testbed : MonoBehaviour
     int shotN;
     RenderTexture offscreen;
     bool dark, glass, foreign;
+    FlatScene flat;
+    string flatKind;
     Light lamp, torch;
     Light[] party;
 
@@ -58,11 +61,16 @@ public sealed class Testbed : MonoBehaviour
         {
             if (args[i] == "-astraShots") shots = args[i + 1];
             if (args[i] == "-astraQuit") quitAt = float.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
-            if (args[i] == "-astraScene") { dark = args[i + 1] == "dark"; glass = args[i + 1] == "glass"; }
+            if (args[i] == "-astraScene") { dark = args[i + 1] == "dark"; glass = args[i + 1] == "glass"; if (args[i + 1].StartsWith("flat")) flatKind = args[i + 1]; }
         }
         if (shots != null) Directory.CreateDirectory(shots);
         Application.targetFrameRate = 60;
-        BuildWorld();
+        if (flatKind != null)
+        {
+            cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
+            flat = new FlatScene(cam, flatKind == "flat-deep");
+        }
+        else BuildWorld();
         foreign = Array.IndexOf(args, "-astraForeignBuffer") >= 0;
         if (dark) BuildDarkRoom();
         if (glass) BuildGlass();
@@ -414,6 +422,12 @@ public sealed class Testbed : MonoBehaviour
     {
         float dt = Time.deltaTime;
         t += dt;
+        if (flat != null)
+        {
+            flat.Step(dt);
+            Shoot();
+            return;
+        }
         if (dark)
         {
             DarkStep();
@@ -482,6 +496,6 @@ public sealed class Testbed : MonoBehaviour
             File.WriteAllBytes(path, tex.EncodeToPNG());
             Destroy(tex);
         }
-        Debug.Log($"[testbed] {name}: player {body.transform.position}");
+        Debug.Log($"[testbed] {name}: player {(flat != null ? flat.Position : body.transform.position)}");
     }
 }

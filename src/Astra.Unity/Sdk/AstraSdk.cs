@@ -576,6 +576,9 @@ namespace Astra.Sdk
         /// <summary>Whether her light follows what the game's image effects do to its picture, where she is
         /// drawn after them ([Picture] MatchEffects).</summary>
         public bool? MatchEffects;
+        /// <summary>A 2D game: she is one of its sprites and goes the way the player went ([Picture] Flat).
+        /// Unset, it is seen from the player the foundation finds.</summary>
+        public bool? Flat;
         /// <summary>How far the light about her in the picture moves hers, 0..1 ([Picture] MatchLight).</summary>
         public float? MatchLight;
     }

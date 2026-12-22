@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: MIT
+using System;
+using System.Collections.Generic;
+
+namespace Astra.Bridge
+{
+    /// <summary>
+    /// How she follows in a 2D game: the way the player went, jumps, falls and ladders with it, some way behind.
+    /// Nothing of the level is asked: where they passed, she can. The way is kept as steps, each with the time it
+    /// took them, and she plays them at their own pace, so a jump of hers is the arc theirs was.
+    /// <list type="bullet">
+    /// <item>She stops only where they stood, and starts a jump only once they have landed from it: she never
+    /// hangs in the air waiting.</item>
+    /// <item>Where they come back over their own way it is wound up, so she neither walks a detour they have
+    /// undone nor copies a jump on the spot.</item>
+    /// <item>A jump of theirs no legs make (a door, a load, a teleport) starts the way over, and she is put
+    /// beside them.</item>
+    /// </list>
+    /// Lengths are in player heights (a 2D game's units are any size), the caller's distances in units. The same
+    /// for a view from the side and from above, where they are always on the ground. Pure.
+    /// </summary>
+    internal sealed class FlatTrail
+    {
+        /// <summary>A step is kept every this many heights.</summary>
+        internal const float Every = 0.15f;
+        /// <summary>Further than this in one frame is a teleport of theirs, heights.</summary>
+        internal const float Jump = 4f;
+        /// <summary>Back this near a place they stood, the way since is wound up, heights.</summary>
+        internal const float Back = 0.2f;
+        /// <summary>Steps kept at most; a way longer than this and she is put beside them.</summary>
+        internal const int Most = 600;
+        /// <summary>Off the ground without moving for this long is a place to stop too (a ladder, a wall), s.</summary>
+        internal const float Hangs = 0.5f;
+        /// <summary>Off the ground this long, she does not wait for the landing: they are flying or climbing, s.</summary>
+        internal const float Flies = 2.5f;
+        /// <summary>No step is played slower than this, s: they stood about in the middle of it.</summary>
+        internal const float Slowest = 0.25f;
+        /// <summary>How much faster than they went she goes when far behind, at most.</summary>
+        internal const float Hurry = 1.6f;
+
+        struct Step
+        {
+            public float X, Y, Z;
+            /// <summary>Time from the step before to this one, s, and the way.</summary>
+            public float Took, Way;
+            /// <summary>They stood here (or hung still): she may stop.</summary>
+            public bool Rest;
+        }
+
+        readonly List<Step> steps = new List<Step>();
+        // She is on the way from steps[at] to steps[at + 1], this long into it.
+        int at;
+        float into, still, aloft;
+        float lastX, lastY, lastZ, since;
+        bool known;
+
+        /// <summary>Where she is.</summary>
+        internal float X { get; private set; }
+        internal float Y { get; private set; }
+        internal float Z { get; private set; }
+        internal bool Moving { get; private set; }
+        /// <summary>She has a place: none before the player first stands on something.</summary>
+        internal bool Known => known;
+        /// <summary>She is between two places they stood, off the ground.</summary>
+        internal bool Airborne { get; private set; }
+        /// <summary>Set by the last <see cref="Follow"/>: she was put somewhere, not walked there.</summary>
+        internal bool Put { get; private set; }
+
+        /// <summary>The way still before her, units: to the last place they stood, for a jump they are in the middle
+        /// of may yet end where it began.</summary>
+        internal float Left
+        {
+            get
+            {
+                int end = steps.Count - 1;
+                if (aloft <= Flies)
+                    while (end > at && !steps[end].Rest) end--;
+                float way = 0;
+                for (int i = at + 1; i <= end; i++) way += steps[i].Way;
+                if (end <= at) return 0;
+                if (at + 1 < steps.Count && steps[at + 1].Took > 0) way -= steps[at + 1].Way * (into / steps[at + 1].Took);
+                return way;
+            }
+        }
+
+        /// <summary>Forget the way: the next look puts her beside the player.</summary>
+        internal void Clear()
+        {
+            steps.Clear();
+            at = 0;
+            into = still = aloft = since = 0;
+            known = false;
+            Moving = Airborne = false;
+        }
+
+        /// <summary>
+        /// One frame. The player's feet, whether they stand on something, and their height; she waits
+        /// <paramref name="keep"/> behind and sets off when they are <paramref name="start"/> ahead along the way;
+        /// further than <paramref name="far"/> she is put beside them.
+        /// </summary>
+        internal void Follow(float x, float y, float z, bool grounded, float height, float keep, float start, float far, float dt)
+        {
+            Put = false;
+            float size = Math.Max(height, 1e-3f);
+            if (known && Apart(x, y, z, lastX, lastY, lastZ) > Jump * size) Clear();
+            if (!known)
+            {
+                // Not in mid-air: she would hang there. The first place they stand is where she appears.
+                if (!grounded) return;
+                Place(x, y, z);
+                return;
+            }
+            Note(x, y, z, grounded, size, dt);
+            if (steps.Count > Most || Left > far)
+            {
+                if (!grounded) return;
+                Clear();
+                Place(x, y, z);
+                return;
+            }
+            Walk(keep, start, dt);
+        }
+
+        void Place(float x, float y, float z)
+        {
+            steps.Add(new Step { X = x, Y = y, Z = z, Rest = true });
+            X = lastX = x;
+            Y = lastY = y;
+            Z = lastZ = z;
+            known = Put = true;
+        }
+
+        void Note(float x, float y, float z, bool grounded, float size, float dt)
+        {
+            float moved = Apart(x, y, z, lastX, lastY, lastZ);
+            lastX = x;
+            lastY = y;
+            lastZ = z;
+            since += dt;
+            still = moved > 0.02f * size * Math.Min(1, dt * 60) ? 0 : still + dt;
+            aloft = grounded ? 0 : aloft + dt;
+            bool rest = grounded || still >= Hangs;
+            if (rest && WindUp(x, y, z, Back * size)) return;
+            int l = steps.Count - 1;
+            var last = steps[l];
+            float way = Apart(x, y, z, last.X, last.Y, last.Z);
+            // A landing (or a hold) is a step however near the last one: it is where she may stop.
+            if (way < Every * size && !(rest && !last.Rest)) return;
+            steps.Add(new Step { X = x, Y = y, Z = z, Way = way, Took = Math.Min(since, Slowest), Rest = rest });
+            since = 0;
+        }
+
+        /// <summary>They are back where they stood before, ahead of her: the way since is dropped.</summary>
+        bool WindUp(float x, float y, float z, float near)
+        {
+            // Never the step she is on, nor the ones up to where she lands.
+            int first = into > 0 ? at + 1 : at;
+            while (first < steps.Count && !steps[first].Rest) first++;
+            for (int i = first; i < steps.Count - 1; i++)
+            {
+                if (!steps[i].Rest || Apart(x, y, z, steps[i].X, steps[i].Y, steps[i].Z) > near) continue;
+                steps.RemoveRange(i + 1, steps.Count - i - 1);
+                since = 0;
+                return true;
+            }
+            return false;
+        }
+
+        void Walk(float keep, float start, float dt)
+        {
+            float left = Left;
+            if (!Moving && left > start) Moving = true;
+            float pace = 1 + (Hurry - 1) * Math.Max(0, Math.Min(1, (left - start) / Math.Max(start, 1e-3f)));
+            float time = dt * pace;
+            while (Moving && time > 0)
+            {
+                if (into <= 0 && steps[at].Rest && (Left <= keep || !Lands())) Moving = false;
+                if (!Moving || at + 1 >= steps.Count) break;
+                float need = steps[at + 1].Took - into;
+                if (time < need)
+                {
+                    into += time;
+                    time = 0;
+                }
+                else
+                {
+                    time -= Math.Max(need, 0);
+                    into = 0;
+                    at++;
+                }
+            }
+            var a = steps[at];
+            float k = 0;
+            var b = a;
+            if (at + 1 < steps.Count && into > 0)
+            {
+                b = steps[at + 1];
+                k = b.Took > 0 ? into / b.Took : 1;
+            }
+            X = a.X + (b.X - a.X) * k;
+            Y = a.Y + (b.Y - a.Y) * k;
+            Z = a.Z + (b.Z - a.Z) * k;
+            Airborne = !a.Rest || !b.Rest;
+            // The way behind her is of no more use.
+            if (at > 64)
+            {
+                steps.RemoveRange(0, at);
+                at = 0;
+            }
+        }
+
+        /// <summary>From where she stands, the next steps lead to a place to stand; or they have been off the ground
+        /// too long to wait for one.</summary>
+        bool Lands()
+        {
+            for (int i = at + 1; i < steps.Count; i++)
+                if (steps[i].Rest) return true;
+            return aloft > Flies;
+        }
+
+        static float Apart(float ax, float ay, float az, float bx, float by, float bz)
+        {
+            float dx = ax - bx, dy = ay - by, dz = az - bz;
+            return (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        }
+    }
+}

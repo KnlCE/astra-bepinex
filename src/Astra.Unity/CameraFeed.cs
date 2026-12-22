@@ -54,6 +54,8 @@ namespace Astra.Unity
         /// as the camera moved relative to HER (<c>Reprojection.Rows</c>), and she may run with it.</summary>
         public Vector3 Her;
         public bool HasHer;
+        /// <summary>Sent for her card in a 2D game (<see cref="WorldCard"/>), not for a camera of the game's.</summary>
+        public bool Card;
     }
 
     /// <summary>
@@ -121,6 +123,21 @@ namespace Astra.Unity
             };
             double fovY = 2 * Math.Atan(tanY) * (180 / Math.PI);
             string json = Messages.Cam(shot.Id, Wire.Of(shot.Pos), Wire.Of(shot.Fwd), Wire.Of(shot.Up), fovY, w, h, null, view);
+            if (json != null) history.Put(shot.Id, Time.unscaledTime, shot);
+            return json;
+        }
+
+        /// <summary>The <c>cam</c> message for her card's own lens (<see cref="WorldCard.LensOn"/>).</summary>
+        public string Message(in WorldCard.Lens lens)
+        {
+            Refusal = null;
+            float tan = Mathf.Tan(WorldCard.Fov * 0.5f * Mathf.Deg2Rad);
+            var shot = new Shot
+            {
+                Id = ++next, Pos = lens.Eye, Right = lens.Right, Up = lens.Up, Fwd = lens.Forward,
+                TanX = tan, TanY = tan, SentAt = Time.unscaledTime, Card = true,
+            };
+            string json = Messages.Cam(shot.Id, Wire.Of(shot.Pos), Wire.Of(shot.Fwd), Wire.Of(shot.Up), WorldCard.Fov, lens.Pixels, lens.Pixels, null, 0);
             if (json != null) history.Put(shot.Id, Time.unscaledTime, shot);
             return json;
         }

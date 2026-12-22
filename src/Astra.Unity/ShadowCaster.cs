@@ -157,7 +157,7 @@ namespace Astra.Unity
             Say($"her shadow is cast with {(borrowed ? "the game's" : "the stock")} shader '{material.shader.name}'");
         }
 
-        static int LayerSeenBy(Camera main)
+        internal static int LayerSeenBy(Camera main)
         {
             int seenBy = main != null ? main.cullingMask : ~0;
             if ((seenBy & 1) != 0) return 0; // Default
