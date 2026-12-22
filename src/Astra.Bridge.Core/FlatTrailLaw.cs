@@ -31,6 +31,9 @@ namespace Astra.Bridge
         internal const int Most = 600;
         /// <summary>Off the ground without moving for this long is a place to stop too (a ladder, a wall), s.</summary>
         internal const float Hangs = 0.5f;
+        /// <summary>A game calls them landed a little above the ground: they have when they no longer come down (this
+        /// little a frame, heights) or after this long, s. A step kept before is a place in the air.</summary>
+        internal const float Settled = 0.01f, Settles = 0.1f;
         /// <summary>Off the ground this long, she does not wait for the landing: they are flying or climbing, s.</summary>
         internal const float Flies = 2.5f;
         /// <summary>No step is played slower than this, s: they stood about in the middle of it.</summary>
@@ -50,7 +53,7 @@ namespace Astra.Bridge
         readonly List<Step> steps = new List<Step>();
         // She is on the way from steps[at] to steps[at + 1], this long into it.
         int at;
-        float into, still, aloft;
+        float into, still, aloft, landing;
         float lastX, lastY, lastZ, since;
         bool known;
 
@@ -88,7 +91,7 @@ namespace Astra.Bridge
         {
             steps.Clear();
             at = 0;
-            into = still = aloft = since = 0;
+            into = still = aloft = landing = since = 0;
             known = false;
             Moving = Airborne = false;
         }
@@ -132,14 +135,16 @@ namespace Astra.Bridge
 
         void Note(float x, float y, float z, bool grounded, float size, float dt)
         {
-            float moved = Apart(x, y, z, lastX, lastY, lastZ);
+            float moved = Apart(x, y, z, lastX, lastY, lastZ), down = lastY - y;
             lastX = x;
             lastY = y;
             lastZ = z;
             since += dt;
             still = moved > 0.02f * size * Math.Min(1, dt * 60) ? 0 : still + dt;
+            if (!grounded) landing = Settles;
+            else landing = down > Settled * size ? landing - dt : 0;
             aloft = grounded ? 0 : aloft + dt;
-            bool rest = grounded || still >= Hangs;
+            bool rest = (grounded && landing <= 0) || still >= Hangs;
             if (rest && WindUp(x, y, z, Back * size)) return;
             int l = steps.Count - 1;
             var last = steps[l];

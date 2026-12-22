@@ -77,11 +77,12 @@ namespace Astra.Unity
             var b = shape.bounds;
             var filter = new ContactFilter2D { useTriggers = false };
             filter.SetLayerMask(Physics2D.GetLayerCollisionMask(shape.gameObject.layer));
-            float lift = b.size.y * 0.05f;
+            // Down to just under their feet and no further: a landing seen early is a place in the air.
+            float lift = b.size.y * 0.05f, under = b.size.y * 0.02f + 2 * Physics2D.defaultContactOffset;
             for (int i = -1; i <= 1; i++)
             {
                 var from = new Vector2(b.center.x + i * b.extents.x * 0.8f, b.min.y + lift);
-                int n = Physics2D.Raycast(from, Vector2.down, filter, hits.All, lift * 3);
+                int n = Physics2D.Raycast(from, Vector2.down, filter, hits.All, lift + under);
                 for (int k = 0; k < n && k < hits.All.Length; k++)
                 {
                     var hit = hits.All[k];

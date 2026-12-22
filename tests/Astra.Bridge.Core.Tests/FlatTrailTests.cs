@@ -102,6 +102,29 @@ namespace Astra.Bridge.Tests
         }
 
         [Fact]
+        public void She_stands_on_the_ground_though_they_were_called_landed_a_little_above_it()
+        {
+            for (float after = 0; after < 4; after += 0.1f)
+            {
+                var r = new Run();
+                r.Frame();
+                r.Walk(6);
+                float x0 = r.X;
+                for (int i = 1; i <= 48; i++)
+                {
+                    float t = i / 48f;
+                    r.X = x0 + 5 * t;
+                    r.Y = 12 * t * (1 - t);
+                    r.Frame(r.Y < 0.3f);
+                }
+                if (after > 0) r.Walk(r.X + after);
+                r.Stand(3);
+                Assert.False(r.Her.Moving);
+                Assert.True(Math.Abs(r.Her.Y) < 0.01f, $"after {after:0.0}: she is {r.Her.Y:0.000} above the ground");
+            }
+        }
+
+        [Fact]
         public void A_jump_on_the_spot_is_not_copied()
         {
             var r = new Run();
