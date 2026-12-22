@@ -378,7 +378,7 @@ NavMesh queries behind it: `Find`, `Floor`, `Straight`, `Explain`.
 ### While you are away from the keyboard
 
 You stand 45 s without moving your view, and now and then, instead of a stroll (`RoamRadius`), she sits
-down for a minute or two, by a wall when a fit one is near and with her back to it, or does something of
+down for a minute or two, by a wall with her back to it or on open floor near you, or does something of
 her own. She gets up when you go. There is nothing to write for it: a brain that takes her for a frame
 (`Hold`, its own walking) ends a rest, and `RoamRadius = 0` turns it off with her strolls. It needs an
 engine whose hello lists `rest`; what a rest looks like is her animation set's.

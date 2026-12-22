@@ -58,4 +58,23 @@ public class RestLawTests
         for (float t = 0; t < RestLaw.Every; t += 0.1f) r.Step(0.1f, true, 90);
         Assert.Equal(Pastime.Rest, r.Pick(0));
     }
+
+    [Fact]
+    public void Any_fit_place_may_be_taken_a_near_one_more_often()
+    {
+        Assert.Equal(-1, RestLaw.Take(new float[0], 0.5));
+        var took = new int[3];
+        for (int i = 0; i < 1000; i++) took[RestLaw.Take(new[] { 8f, 1f, 4f }, i / 1000.0)]++;
+        Assert.True(took[1] > took[2] && took[2] > took[0], string.Join(" ", took));
+        Assert.True(took[0] > 100, "the far one is never taken");
+        Assert.Equal(2, RestLaw.Take(new[] { 8f, 1f, 4f }, 1.0));
+    }
+
+    [Fact]
+    public void A_place_farther_than_her_strolls_does_not_call_her_back()
+    {
+        Assert.True(RestLaw.Leash(6, true) > RestLaw.Far);
+        Assert.Equal(6, RestLaw.Leash(6, false));
+        Assert.Equal(20, RestLaw.Leash(20, true));
+    }
 }

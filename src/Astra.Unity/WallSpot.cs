@@ -16,21 +16,24 @@ namespace Astra.Unity
 
         // The heights her back meets it at, sitting and standing, and half her back's width: at her authored size.
         const float Low = 0.35f, Mid = 0.8f, High = 1.25f, Half = 0.2f, Probe = 0.8f;
+        const int Rays = 24;
 
         /// <summary>
-        /// The nearest one within <see cref="RestLaw.WallWithin"/> that is upright, still, and flat across her back at
-        /// every height she touches it, with ground of her own height before it, not nearer
+        /// One within <see cref="RestLaw.WallWithin"/>, a near one more often (<see cref="RestLaw.Take"/>), that is
+        /// upright, still, and flat across her back at every height she touches it, with ground of her own height before it, not nearer
         /// <paramref name="player"/> than <paramref name="keep"/> (nor on the way there) nor farther than
-        /// <paramref name="far"/>. A few dozen rays: asked only when she is about to sit down.
+        /// <paramref name="far"/>; <paramref name="reach"/> says whether she walks there. A few dozen rays: asked only
+        /// when she is about to sit down.
         /// </summary>
-        internal static bool Find(FrameContext f, Footing feet, Vector3 her, Vector3 player, float scale, float keep, float far, float turn, out WallSpot spot)
+        internal static bool Find(FrameContext f, Footing feet, Vector3 her, Vector3 player, float scale, float keep, float far, float turn, double roll, System.Func<Vector3, bool> reach, out WallSpot spot)
         {
             spot = default;
-            float best = float.MaxValue;
-            for (int i = 0; i < 12; i++)
+            var fit = new System.Collections.Generic.List<WallSpot>();
+            var away = new System.Collections.Generic.List<float>();
+            for (int i = 0; i < Rays; i++)
             {
-                var dir = Quaternion.AngleAxis(turn + i * 30f, Vector3.up) * Vector3.forward;
-                if (!f.Raycast(her + Vector3.up * (Mid * scale), dir, RestLaw.WallWithin * Mathf.Max(1, scale), out var hit) || hit.distance >= best) continue;
+                var dir = Quaternion.AngleAxis(turn + i * (360f / Rays), Vector3.up) * Vector3.forward;
+                if (!f.Raycast(her + Vector3.up * (Mid * scale), dir, RestLaw.WallWithin * Mathf.Max(1, scale), out var hit)) continue;
                 var n = new Vector3(hit.normal.x, 0, hit.normal.z);
                 if (Mathf.Abs(hit.normal.y) > 0.15f || n.sqrMagnitude < 0.5f || Compat.Moves(hit.collider)) continue;
                 n.Normalize();
@@ -43,10 +46,14 @@ namespace Astra.Unity
                 var off = new Vector3(at.x - player.x, 0, at.z - player.z).magnitude;
                 float apart = new Vector3(her.x - player.x, 0, her.z - player.z).magnitude;
                 if (off > far || !StandLaw.StrollKeepsClear(StandLaw.Nearest(her.x, her.z, at.x, at.z, player.x, player.z), apart, keep)) continue;
-                best = hit.distance;
-                spot = new WallSpot { At = at, Facing = n, Tall = Flat(f, foot, n, High, scale) };
+                if (!reach(at)) continue;
+                fit.Add(new WallSpot { At = at, Facing = n, Tall = Flat(f, foot, n, High, scale) });
+                away.Add(hit.distance);
             }
-            return best < float.MaxValue;
+            int took = RestLaw.Take(away, roll);
+            if (took < 0) return false;
+            spot = fit[took];
+            return true;
         }
 
         /// <summary>

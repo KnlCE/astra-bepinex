@@ -21,7 +21,7 @@ namespace Astra.Unity
     /// <item>she never heads closer than <see cref="FollowSettings.KeepDistance"/> on her own: coming up to you as you
     /// stand she halts in time to stand at its edge, and her strolls go round it;</item>
     /// <item>round a wall she goes the way you went (<see cref="TrailHint"/>), or the integration's way;</item>
-    /// <item>while you are away from the keyboard she sits down now and then, by a wall when one is near, or
+    /// <item>while you are away from the keyboard she sits down now and then, by a wall or on open floor, or
     /// does something of her own (<see cref="RestLaw"/>);</item>
     /// <item>she slides along walls, steps up and down, falls off ledges, and appears near you (in
     /// front of you at a side first) when you are far or she is stuck.</item>
@@ -265,7 +265,7 @@ namespace Astra.Unity
             // as her roaming takes her (plus a step) before she comes back.
             bool goingAway = walking > WalkingFor && Vector3.Dot(moving, flatToPlayer) > 0;
             bool runsOff = goingAway && paceVel.magnitude > RunOff;
-            float leash = Mathf.Max(s.FollowStart, s.RoamRadius + 1f);
+            float leash = RestLaw.Leash(Mathf.Max(s.FollowStart, s.RoamRadius + 1f), wall.HasValue);
             if (mode == Mode.Rest)
             {
                 Rest(f, runsOff || flat > (goingAway ? s.FollowStart : leash), runsOff, dt);
@@ -644,8 +644,8 @@ namespace Astra.Unity
             return false;
         }
 
-        /// <summary>A stroll is due and you are away: now and then she sits down instead, by a wall when a fit one is
-        /// near, or does something of her own where she stands (<see cref="RestLaw"/>). False: a stroll.</summary>
+        /// <summary>A stroll is due and you are away: now and then she sits down instead, by a wall or on
+        /// open floor near you, or does something of her own where she stands (<see cref="RestLaw"/>). False: a stroll.</summary>
         bool PickRest(FrameContext f)
         {
             var s = f.Follow;
@@ -660,37 +660,18 @@ namespace Astra.Unity
                         if (!WallSpot.Room(f, feet, her.Position, her.Facing, f.Scale)) return false;
                         SitDown(f, RestLaw.Floor);
                     }
-                    else if (WallSpot.Find(f, feet, her.Position, you, f.Scale, s.KeepDistance, Mathf.Max(s.RoamRadius * 1.3f, s.KeepDistance + 1f), Range(0, 360f), out var spot)
-                        && WalkableTo(f, feet, her.Position, spot.At) && ClearTo(f, her.Position, spot.At))
-                    {
-                        wall = spot;
-                        restToken = spot.Tall && rng.NextDouble() < RestLaw.LeanChance ? RestLaw.Lean : RestLaw.Wall;
-                        mode = Mode.Roam;
-                        headway.Reset();
-                        roamTo = spot.At;
-                        roamSpeed = Range(StandLaw.StrollSlowest, StandLaw.StrollFastest);
-                        roamLeft = 10f;
-                        if (Verbose) Note?.Invoke($"rest: you have been away {away.AwayFor:0} s; off to a wall ({restToken})");
-                    }
                     else
                     {
-                        // Where she stands: half turned to you, whichever way there is room for her legs.
-                        var toYou = Horizontal(you - her.Position);
-                        if (toYou == Vector3.zero) toYou = her.Facing;
-                        float turn = Range(25f, 55f) * (rng.NextDouble() < 0.5 ? -1 : 1);
-                        wall = null;
-                        foreach (float more in SitTurns)
+                        bool Reach(Vector3 at) => WalkableTo(f, feet, her.Position, at) && ClearTo(f, her.Position, at);
+                        bool ByWall() => WallSpot.Find(f, feet, her.Position, you, f.Scale, s.KeepDistance, RestLaw.Far, Range(0, 360f), rng.NextDouble(), Reach, out var spot)
+                            && GoSit(spot, spot.Tall && rng.NextDouble() < RestLaw.LeanChance ? RestLaw.Lean : RestLaw.Wall);
+                        bool OnFloor() => FloorSpot(f, you, Reach, out var spot) && GoSit(spot, RestLaw.Floor);
+                        bool found = rng.NextDouble() < RestLaw.WallChance ? ByWall() || OnFloor() : OnFloor() || ByWall();
+                        if (!found)
                         {
-                            var facing = Quaternion.AngleAxis(turn * more, Vector3.up) * toYou;
-                            if (!WallSpot.Room(f, feet, her.Position, facing, f.Scale)) continue;
-                            wall = new WallSpot { At = her.Position, Facing = facing };
-                            break;
+                            if (Verbose) Note?.Invoke("rest: nowhere to sit near you");
+                            return false;
                         }
-                        if (wall == null) return false;
-                        restToken = RestLaw.Floor;
-                        mode = Mode.Rest;
-                        rest = RestPhase.Back;
-                        restLeft = 3f;
                     }
                     away.Began();
                     return true;
@@ -703,6 +684,50 @@ namespace Astra.Unity
             }
         }
 
+        /// <summary>She walks to <paramref name="spot"/> and rests there (<see cref="Rest"/>, once she is at it).</summary>
+        bool GoSit(WallSpot spot, string token)
+        {
+            wall = spot;
+            restToken = token;
+            mode = Mode.Roam;
+            headway.Reset();
+            roamTo = spot.At;
+            roamSpeed = Range(StandLaw.StrollSlowest, StandLaw.StrollFastest);
+            roamLeft = RestLaw.Far / StandLaw.StrollSlowest + 4f;
+            if (Verbose) Note?.Invoke($"rest: you have been away {away.AwayFor:0} s; off to sit ({token})");
+            return true;
+        }
+
+        /// <summary>Open floor to sit on, half turned to you, whichever way there is room for her legs: where she
+        /// stands, else a spot near you she walks to.</summary>
+        bool FloorSpot(FrameContext f, Vector3 you, System.Func<Vector3, bool> reach, out WallSpot spot)
+        {
+            var her = f.Her.Position;
+            var s = f.Follow;
+            float near = Mathf.Max(s.KeepDistance * 1.2f, 1f), apart = new Vector3(her.x - you.x, 0, her.z - you.z).magnitude;
+            spot = default;
+            for (int i = 0; i <= FloorLooks; i++)
+            {
+                var at = i == 0 ? her : you + Quaternion.AngleAxis(Range(0, 360f), Vector3.up) * Vector3.forward * Range(near, Mathf.Max(near + 1f, s.RoamRadius));
+                // On the ground itself: where she stands is a little off it on a slope or a rug.
+                if (!f.SupportBelow(new Vector3(at.x, her.y + 0.6f, at.z), 1.2f, feet.Radius, out var ground)) continue;
+                at.y = ground.point.y;
+                if (i > 0 && (!StandLaw.StrollKeepsClear(StandLaw.Nearest(her.x, her.z, at.x, at.z, you.x, you.z), apart, s.KeepDistance) || !reach(at))) continue;
+                var toYou = Horizontal(you - at);
+                if (toYou == Vector3.zero) toYou = f.Her.Facing;
+                float turn = Range(25f, 55f) * (rng.NextDouble() < 0.5 ? -1 : 1);
+                foreach (float more in SitTurns)
+                {
+                    var facing = Quaternion.AngleAxis(turn * more, Vector3.up) * toYou;
+                    if (!WallSpot.Room(f, feet, at, facing, f.Scale)) continue;
+                    spot = new WallSpot { At = at, Facing = facing };
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        const int FloorLooks = 16;
         static readonly float[] SitTurns = { 1f, -1f, 2.2f, -2.2f };
 
         /// <summary>Nothing her step would meet on the straight way to <paramref name="to"/>, short of the wall there.</summary>

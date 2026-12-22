@@ -7,7 +7,7 @@ namespace Astra.Bridge
     internal enum Pastime
     {
         Stroll,
-        /// <summary>She sits down: by a wall when a fit one is near, else where she stands.</summary>
+        /// <summary>She sits down: by a wall or on open floor near them, where there is room.</summary>
         Rest,
         /// <summary>Something of her own where she stands.</summary>
         Play,
@@ -44,7 +44,27 @@ namespace Astra.Bridge
         internal const float WallBack = 0.36f;
         /// <summary>A wall this near her is one to rest at; no less flat than this over her back (a shelf, a railing,
         /// a trunk are none).</summary>
-        internal const float WallWithin = 4.5f, WallFlat = 0.06f;
+        internal const float WallWithin = 9f, WallFlat = 0.06f;
+        /// <summary>By a wall rather than out on the floor, this often, when there is room for both.</summary>
+        internal const double WallChance = 0.65;
+        /// <summary>The farthest from the player she sits down.</summary>
+        internal const float Far = 10f;
+
+        /// <summary>How far from the player she may be before she comes back, them standing: her strolls'
+        /// <paramref name="leash"/>, or, on her way to a rest and in it, where rests are.</summary>
+        internal static float Leash(float leash, bool resting) => resting ? Math.Max(leash, Far + 1f) : leash;
+
+        /// <summary>Which of the fit places she takes, by a <paramref name="roll"/> of 0..1: any of them, a near one
+        /// more often (each weighs 1 / (2 + its distance)). -1: there is none.</summary>
+        internal static int Take(System.Collections.Generic.IReadOnlyList<float> distances, double roll)
+        {
+            double all = 0;
+            foreach (float d in distances) all += 1 / (2.0 + d);
+            double left = roll * all;
+            for (int i = 0; i < distances.Count; i++)
+                if ((left -= 1 / (2.0 + distances[i])) < 0) return i;
+            return distances.Count - 1;
+        }
 
         float awayFor, yaw, again;
         bool haveYaw;
