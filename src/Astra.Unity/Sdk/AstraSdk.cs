@@ -445,6 +445,13 @@ namespace Astra.Sdk
 
         internal HashSet<int> Ignore;
 
+        /// <summary>The way the player went, for the stock follower when <see cref="Paths"/> is null.</summary>
+        internal IPathHint Trail;
+        /// <summary>Her size beside her authored one.</summary>
+        internal float Scale = 1;
+        /// <summary>The engine knows her rests (<see cref="Astra.Bridge.RestLaw.Cap"/>).</summary>
+        internal bool CanRest;
+
         /// <summary>The nearest hit along a ray (her player's colliders and triggers skipped).</summary>
         public bool Raycast(Vector3 origin, Vector3 direction, float distance, out RaycastHit hit) =>
             Astra.Unity.Compat.Raycast(origin, direction, distance, GroundMask, Ignore, out hit);
@@ -482,28 +489,36 @@ namespace Astra.Sdk
         /// walkable ground within a metre of the feet's height, nothing solid between it and the
         /// player's chest. Tried in front at a side first (where a first-person player sees her and a
         /// third-person camera does not look through her), then the sides, then straight ahead, then
-        /// behind. False when there is none (a pinnacle, a narrow ledge) — never "the player's own
-        /// feet".
+        /// behind. Of those not behind, one level with the player's feet before one that is not (a sofa,
+        /// a table: she would appear standing on it). False when there is none (a pinnacle, a narrow
+        /// ledge) — never "the player's own feet".
         /// </summary>
         public bool TrySpotNear(Vector3 feet, Vector3 forward, float distance, out Vector3 spot)
         {
             forward.y = 0;
             forward = forward.sqrMagnitude > 1e-6f ? forward.normalized : Vector3.forward;
             var chest = feet + Vector3.up * 1.2f;
+            Vector3? uneven = null;
             foreach (float angle in SpotAngles)
             {
+                if (uneven.HasValue && Mathf.Abs(angle) < SpotBehind) break;
                 var dir = Quaternion.AngleAxis(angle, Vector3.up) * -forward;
                 var near = feet + dir * distance;
                 if (Raycast(chest, dir, distance, out _)) continue;
                 if (GroundBelow(near + Vector3.up * 1.5f, 3f, out var hit) && Mathf.Abs(hit.point.y - feet.y) < 1f)
                 {
                     spot = hit.point;
-                    return true;
+                    if (Mathf.Abs(hit.point.y - feet.y) <= SpotLevel) return true;
+                    uneven ??= hit.point;
                 }
             }
-            spot = feet;
-            return false;
+            spot = uneven ?? feet;
+            return uneven.HasValue;
         }
+
+        // A spot this near the height of the player's feet is level with them; nearer to straight behind the
+        // player than this many degrees is behind.
+        const float SpotLevel = 0.3f, SpotBehind = 80f;
 
         // Degrees from straight BEHIND the player (180 = straight ahead). Behind came first
         // once: in PEAK (first person) she kept appearing in the player's back.

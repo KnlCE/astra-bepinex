@@ -20,6 +20,9 @@ namespace Astra.Unity
     /// catches up;</item>
     /// <item>she never heads closer than <see cref="FollowSettings.KeepDistance"/> on her own: coming up to you as you
     /// stand she halts in time to stand at its edge, and her strolls go round it;</item>
+    /// <item>round a wall she goes the way you went (<see cref="TrailHint"/>), or the integration's way;</item>
+    /// <item>while you are away from the keyboard she sits down now and then, by a wall or on open floor, or
+    /// does something of her own (<see cref="RestLaw"/>);</item>
     /// <item>she slides along walls, steps up and down, falls off ledges, and appears near you (in
     /// front of you at a side first) when you are far or she is stuck.</item>
     /// </list>
@@ -65,7 +68,7 @@ namespace Astra.Unity
         /// <summary>She means to go once she wants this fast.</summary>
         const float SetOff = 0.05f;
 
-        enum Mode { Idle, Follow, Roam }
+        enum Mode { Idle, Follow, Roam, Rest }
 
         // Randomness that never touches UnityEngine.Random: a game may seed and replay that one.
         readonly System.Random rng = new System.Random();
@@ -132,8 +135,35 @@ namespace Astra.Unity
         // body the physics moves that stands on it (a cart: the path map leaves it out; BodyRound).
         readonly PathSteer paths = new PathSteer(new BodyRound { Radius = Radius, Height = Height });
 
+        // Rests while you are away (RestLaw): the wall she strolls to, what she does there, how far she is with it.
+        enum RestPhase { Back, Down, Up }
+        readonly RestLaw away = new RestLaw();
+        WallSpot? wall;
+        RestPhase rest;
+        string restToken;
+        float restLeft, restStill;
+        // She has been told to sit down and not yet to get up; and through which cues.
+        Cues restCues;
+
         public void Step(FrameContext f)
         {
+            // Without the integration's own path hint, the way you went (TrailHint) — not for a stroll: that ends at
+            // what is in its way, as ever.
+            var given = f.Paths;
+            try
+            {
+                Go(f);
+            }
+            finally
+            {
+                f.Paths = given;
+            }
+        }
+
+        void Go(FrameContext f)
+        {
+            bool ownWay = f.Paths == null;
+            if (ownWay) f.Paths = f.Trail;
             float dt = Mathf.Min(f.DeltaTime, 0.1f);
             if (dt <= 0 || f.Player == null) return;
             // Skipped for a frame or more (an integration's brain had her — a climb, a leap)? What
@@ -171,6 +201,11 @@ namespace Astra.Unity
             var moving = new Vector3(playerVel.x, 0, playerVel.z);
             float pace = moving.magnitude;
             walking = pace > Walking ? walking + dt : 0;
+            // Where the CAMERA looks: a third-person body does not turn with it.
+            var view = Horizontal(f.Camera.transform.forward);
+            float person = Mathf.Max(f.Scale, 1e-3f);
+            away.Step(dt, pace < Walking, view == Vector3.zero ? float.NaN : Mathf.Atan2(view.x, view.z) * Mathf.Rad2Deg,
+                Mathf.Asin(Mathf.Clamp(f.Camera.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg, target.x / person, target.z / person);
 
             if (doneLeft > 0 && (doneLeft -= dt) <= 0) f.Cues.Trigger("teleport_done");
             if (vanishLeft > 0)
@@ -219,6 +254,7 @@ namespace Astra.Unity
                 || noWay || doorWall || round > PathLaw.LongerThan * s.TeleportDistance)
             {
                 if (Verbose) Note?.Invoke($"teleport: you {flat:0.0} away{(round > 0 ? $" ({round:0.0} round)" : "")}, {(stuck ? $"held up (her steps got her {got:0.0} of {stepped:0.0} in {heldFor:0.0} s, against {StoppedBy}), " : "")}in the air {feet.AirTime:0.0} s{(noWay ? $", no way for {paths.NoWayFor:0.0} s" : "")}{(doorWall ? $", before a door that is a wall ({paths.DoorWallBecause}) for {paths.DoorWallFor:0.0} s" : "")}");
+                GetUp();
                 f.Cues.Trigger("teleport_out");
                 vanishLeft = Vanish;
                 doneLeft = 0; // an arrival still settling: its teleport_done would cut this puff short
@@ -231,7 +267,16 @@ namespace Astra.Unity
             // as her roaming takes her (plus a step) before she comes back.
             bool goingAway = walking > WalkingFor && Vector3.Dot(moving, flatToPlayer) > 0;
             bool runsOff = goingAway && paceVel.magnitude > RunOff;
-            float leash = Mathf.Max(s.FollowStart, s.RoamRadius + 1f);
+            float leash = RestLaw.Leash(Mathf.Max(s.FollowStart, s.RoamRadius + 1f), wall.HasValue);
+            if (mode == Mode.Rest)
+            {
+                Rest(f, runsOff || flat > (goingAway ? s.FollowStart : leash), runsOff, dt);
+                return;
+            }
+            // On her way to your lens (RestLaw.Camera), the one time she comes into your personal space of her own
+            // will: you are not there. You are back: she leaves it.
+            if (mode == Mode.Roam && wall.HasValue && restToken == RestLaw.Camera && away.AwayFor < RestLaw.After) BeginIdle(lookAround: false);
+            bool visiting = mode == Mode.Roam && wall.HasValue && restToken == RestLaw.Camera;
             if (mode != Mode.Follow && (runsOff || flat > (goingAway ? s.FollowStart : leash))) StartFollow(s, "you went off");
             // Standing near you only through a wall (the way round past where she would set off): she comes
             // round, rather than wait there until you walk off (R.E.P.O.).
@@ -254,6 +299,7 @@ namespace Astra.Unity
                     want = RoamVelocity(her, dt);
                     // A stroll does not open doors: one closed after its spot was chosen is a wall she stops
                     // before, and the stroll ends.
+                    if (ownWay) f.Paths = null;
                     want = paths.Steer(f, her.Position, roamTo, want, gait.Speed, dt, Verbose ? Note : null, opensDoors: false);
                     // No way to the stroll's spot, a closed door on it, or a long way round to it: the stroll ends.
                     if (paths.NoWayFor > 0 || paths.AtDoor || (paths.Bent && PathLaw.StrollTooFarRound(paths.Remaining(her.Position),
@@ -261,6 +307,7 @@ namespace Astra.Unity
                         roamLeft = Mathf.Min(roamLeft, 0.4f);
                     break;
                 default:
+                    if (ownWay) f.Paths = null;
                     Idle(f, pace, dt);
                     break;
             }
@@ -270,7 +317,7 @@ namespace Astra.Unity
             var towardYou = flatToPlayer / Mathf.Max(flat, 1e-3f);
             float personal = mode == Mode.Follow && paths.Bent ? Mathf.Max(flat, paths.Remaining(her.Position)) : flat;
             float closer = Vector3.Dot(want, towardYou);
-            if (personal < s.KeepDistance && closer > 0) want -= towardYou * closer;
+            if (personal < s.KeepDistance && closer > 0 && !visiting) want -= towardYou * closer;
 
             // Standing with nowhere to go, her heading is the way she faces: she sets off from there,
             // turning on the spot first (taken again every frame she meant to go, a stroll behind her
@@ -321,7 +368,7 @@ namespace Astra.Unity
             // ...and no step of hers takes her nearer you in it (her gait may still be turning away) — a halt at
             // speed may carry her a little in (GaitLaw.SpaceGive), never further: there it is taken off.
             float nearer = Vector3.Dot(new Vector3(moved.x, 0, moved.z), towardYou);
-            if (personal < s.KeepDistance - GaitLaw.SpaceGive && nearer > 0)
+            if (personal < s.KeepDistance - GaitLaw.SpaceGive && nearer > 0 && !visiting)
             {
                 moved -= towardYou * nearer;
                 gait.Speed = new Vector3(moved.x, 0, moved.z).magnitude / dt;
@@ -386,6 +433,8 @@ namespace Astra.Unity
         {
             if (Verbose) Note?.Invoke($"follow: {why} ({mode})");
             mode = Mode.Follow;
+            wall = null;
+            GetUp();
             // A stroll's way (and its no-way, and how held up she was on it) is not the way to you: asked
             // afresh this frame.
             paths.Reset();
@@ -493,6 +542,7 @@ namespace Astra.Unity
                 idleLeft = wait;
                 return;
             }
+            if (f.CanRest && PickRest(f)) return;
             if (PickRoam(f))
             {
                 mode = Mode.Roam;
@@ -504,6 +554,8 @@ namespace Astra.Unity
         void BeginIdle(bool lookAround)
         {
             mode = Mode.Idle;
+            wall = null;
+            GetUp();
             paths.Reset();
             headway.Reset();
             detour.Reset();
@@ -598,6 +650,204 @@ namespace Astra.Unity
             return false;
         }
 
+        /// <summary>A stroll is due and you are away: now and then she sits down instead, by a wall or on
+        /// open floor near you, or does something of her own where she stands (<see cref="RestLaw"/>). False: a stroll.</summary>
+        bool PickRest(FrameContext f)
+        {
+            var s = f.Follow;
+            var her = f.Her;
+            switch (away.Pick(rng.NextDouble()))
+            {
+                case Pastime.Rest:
+                    var you = f.Player.Value.Feet;
+                    // (On something that moves, a ship, only where she stands: the wall would go on without her walk.)
+                    if (her.Carrier != null)
+                    {
+                        if (!WallSpot.Room(f, feet, her.Position, her.Facing, f.Scale)) return false;
+                        SitDown(f, RestLaw.Floor);
+                    }
+                    else
+                    {
+                        bool Reach(Vector3 at) => WalkableTo(f, feet, her.Position, at) && ClearTo(f, her.Position, at);
+                        bool ByWall() => WallSpot.Find(f, feet, her.Position, you, f.Scale, s.KeepDistance, RestLaw.Far, Range(0, 360f), rng.NextDouble(), Reach, out var spot)
+                            && GoSit(spot, spot.Tall && rng.NextDouble() < RestLaw.LeanChance ? RestLaw.Lean : RestLaw.Wall);
+                        bool lies = rng.NextDouble() < RestLaw.LieChance;
+                        bool OnFloor() => (lies && FloorSpot(f, you, Reach, true, out var spot) && GoSit(spot, RestLaw.Lie))
+                            || (FloorSpot(f, you, Reach, false, out spot) && GoSit(spot, RestLaw.Floor));
+                        bool found = rng.NextDouble() < RestLaw.WallChance ? ByWall() || OnFloor() : OnFloor() || ByWall();
+                        if (!found)
+                        {
+                            if (Verbose) Note?.Invoke("rest: nowhere to sit near you");
+                            return false;
+                        }
+                    }
+                    away.Began();
+                    return true;
+                case Pastime.Own:
+                    if (her.Carrier == null && away.Visits(rng.NextDouble()))
+                    {
+                        if (LensSpot(f, out var before) && GoSit(before, RestLaw.Camera))
+                        {
+                            away.BeganOwn();
+                            return true;
+                        }
+                        if (Verbose) Note?.Invoke("rest: no place before your lens now; later, from elsewhere");
+                        return false;
+                    }
+                    away.BeganOwn();
+                    f.Cues.Trigger(RestLaw.Play);
+                    idleLeft = RestLaw.PlayFor;
+                    if (Verbose) Note?.Invoke($"rest: {RestLaw.Play} (you have been away {away.AwayFor:0} s)");
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>She walks to <paramref name="spot"/> and rests there (<see cref="Rest"/>, once she is at it).</summary>
+        bool GoSit(WallSpot spot, string token)
+        {
+            wall = spot;
+            restToken = token;
+            mode = Mode.Roam;
+            headway.Reset();
+            roamTo = spot.At;
+            roamSpeed = Range(StandLaw.StrollSlowest, StandLaw.StrollFastest);
+            roamLeft = RestLaw.Far / StandLaw.StrollSlowest + 4f;
+            if (Verbose) Note?.Invoke($"rest: you have been away {away.AwayFor:0} s; off to sit ({token})");
+            return true;
+        }
+
+        /// <summary>Open floor to sit on, half turned to you, whichever way there is room for her legs: where she
+        /// stands, else a spot near you she walks to; <paramref name="lying"/>: room to lie there.</summary>
+        bool FloorSpot(FrameContext f, Vector3 you, System.Func<Vector3, bool> reach, bool lying, out WallSpot spot)
+        {
+            var her = f.Her.Position;
+            var s = f.Follow;
+            float near = Mathf.Max(s.KeepDistance * 1.2f, 1f), apart = new Vector3(her.x - you.x, 0, her.z - you.z).magnitude;
+            spot = default;
+            for (int i = 0; i <= FloorLooks; i++)
+            {
+                var at = i == 0 ? her : you + Quaternion.AngleAxis(Range(0, 360f), Vector3.up) * Vector3.forward * Range(near, Mathf.Max(near + 1f, s.RoamRadius));
+                // On the ground itself: where she stands is a little off it on a slope or a rug.
+                if (!f.SupportBelow(new Vector3(at.x, her.y + 0.6f, at.z), 1.2f, feet.Radius, out var ground)) continue;
+                at.y = ground.point.y;
+                if (i > 0 && (!StandLaw.StrollKeepsClear(StandLaw.Nearest(her.x, her.z, at.x, at.z, you.x, you.z), apart, s.KeepDistance) || !reach(at))) continue;
+                var toYou = Horizontal(you - at);
+                if (toYou == Vector3.zero) toYou = f.Her.Facing;
+                float turn = Range(25f, 55f) * (rng.NextDouble() < 0.5 ? -1 : 1);
+                foreach (float more in SitTurns)
+                {
+                    var facing = Quaternion.AngleAxis(turn * more, Vector3.up) * toYou;
+                    if (!(lying ? WallSpot.RoomToLie(f, feet, at, facing, f.Scale) : WallSpot.Room(f, feet, at, facing, f.Scale))) continue;
+                    spot = new WallSpot { At = at, Facing = facing };
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>The place before your lens, facing it, when there is one: her ground there, she in the picture
+        /// (<see cref="RestLaw.LensAway"/>), nothing between, and a straight way there that does not go through you.</summary>
+        bool LensSpot(FrameContext f, out WallSpot spot)
+        {
+            spot = default;
+            var lens = f.Camera.transform;
+            var view = Horizontal(lens.forward);
+            if (view == Vector3.zero) return false;
+            var her = f.Her.Position;
+            var you = f.Player.Value.Feet;
+            var eye = lens.position;
+            float pitch = Mathf.Asin(Mathf.Clamp(lens.forward.normalized.y, -1, 1)) * Mathf.Rad2Deg;
+            float away = RestLaw.LensAway(eye.y - her.y, pitch, f.Scale);
+            if (away <= 0) return false;
+            var at = eye + view * away;
+            if (!f.SupportBelow(new Vector3(at.x, her.y + 0.6f, at.z), 1.2f, feet.Radius, out var ground)) return false;
+            at.y = ground.point.y;
+            // (the ground there may be a step lower than where she is now)
+            if (RestLaw.LensAway(eye.y - at.y, pitch, f.Scale) <= 0) return false;
+            // Out of your body, and no nearer it on the way than where she sets off or ends.
+            float apart = new Vector3(her.x - you.x, 0, her.z - you.z).magnitude, there = new Vector3(at.x - you.x, 0, at.z - you.z).magnitude;
+            if (there < 0.25f * f.Scale || StandLaw.Nearest(her.x, her.z, at.x, at.z, you.x, you.z) < Mathf.Min(apart, there) - 0.1f) return false;
+            var face = at + Vector3.up * (1.2f * f.Scale) - eye;
+            if (f.Raycast(eye, face, face.magnitude, out _) || !WalkableTo(f, feet, her, at) || !ClearTo(f, her, at)) return false;
+            spot = new WallSpot { At = at, Facing = -view };
+            return true;
+        }
+
+        const int FloorLooks = 16;
+        static readonly float[] SitTurns = { 1f, -1f, 2.2f, -2.2f };
+
+        /// <summary>Nothing her step would meet on the straight way to <paramref name="to"/>, short of the wall there.</summary>
+        static bool ClearTo(FrameContext f, Vector3 from, Vector3 to)
+        {
+            var d = to - from;
+            float len = d.magnitude;
+            return len < 1e-3f || !f.CapsuleCast(from + Vector3.up * (StepUp + Radius), from + Vector3.up * (Height - Radius), Radius, d / len, len, out _);
+        }
+
+        void SitDown(FrameContext f, string token)
+        {
+            mode = Mode.Rest;
+            rest = RestPhase.Down;
+            restStill = 0;
+            restToken = token;
+            restLeft = token == RestLaw.Camera ? RestLaw.VisitFor : Range(RestLaw.Shortest, RestLaw.Longest);
+            restCues = f.Cues;
+            f.Cues.Trigger(token);
+            if (Verbose) Note?.Invoke($"rest: {token} for {restLeft:0} s (you have been away {away.AwayFor:0} s)");
+        }
+
+        /// <summary>She is told to get up, once, when she sits: whatever ends a rest (you, its time, another brain, her puff).</summary>
+        void GetUp()
+        {
+            restCues?.Trigger(RestLaw.End);
+            restCues = null;
+        }
+
+        /// <summary>One frame of a rest: she steps back to the wall and turns her back to it, is down, gets up.
+        /// <paramref name="leave"/>: you went off; <paramref name="atOnce"/>: you run.</summary>
+        void Rest(FrameContext f, bool leave, bool atOnce, float dt)
+        {
+            var her = f.Her;
+            var at = her.Position;
+            gait.Stop();
+            restLeft -= dt;
+            // (at your lens she is in your way as soon as you are back)
+            bool atLens = restToken == RestLaw.Camera;
+            leave |= atLens && away.AwayFor < RestLaw.After;
+            if (rest == RestPhase.Back)
+            {
+                var to = wall.Value;
+                at = Vector3.MoveTowards(at, new Vector3(to.At.x, at.y, to.At.z), 0.45f * dt);
+                her.Facing = Vector3.RotateTowards(her.Facing, to.Facing, 2.8f * dt, 0f);
+                bool there = new Vector3(to.At.x - at.x, 0, to.At.z - at.z).magnitude < 0.005f && Vector3.Angle(her.Facing, to.Facing) < 0.5f;
+                restStill = there ? restStill + dt : 0;
+                if (leave || restLeft <= 0) BeginIdle(lookAround: false);
+                else if (restStill > RestLaw.Still) SitDown(f, restToken);
+            }
+            else if (rest == RestPhase.Down)
+            {
+                if (leave || restLeft <= 0)
+                {
+                    GetUp();
+                    rest = RestPhase.Up;
+                    restLeft = atOnce ? 0 : RestLaw.EndOf(restToken);
+                }
+            }
+            else if (atOnce || restLeft <= 0)
+            {
+                BeginIdle(lookAround: true);
+                if (atLens) idleLeft = 0.3f; // a stroll, out of your face
+            }
+            vel = (at - her.Position) / dt;
+            her.Position = at;
+            feet.Step(f, at);
+            gait.Heading = Mathf.Atan2(her.Facing.z, her.Facing.x);
+            turning = false;
+            if (feet.AirTime > 0.2f && mode == Mode.Rest) BeginIdle(lookAround: false); // what she sat on is gone
+        }
+
         /// <summary>How many ways to stroll spots are asked a pick at most (with a path hint).</summary>
         const int StrollAsks = 4;
         readonly System.Collections.Generic.List<Vector3> strollLegs = new System.Collections.Generic.List<Vector3>();
@@ -655,6 +905,14 @@ namespace Astra.Unity
             roamLeft -= dt;
             var to = new Vector3(roamTo.x - her.Position.x, 0, roamTo.z - her.Position.z);
             float d = to.magnitude;
+            if (d < 0.3f && wall.HasValue)
+            {
+                // At the wall: she steps back to it.
+                mode = Mode.Rest;
+                rest = RestPhase.Back;
+                restLeft = 4f;
+                return Vector3.zero;
+            }
             if (d < 0.3f || roamLeft <= 0)
             {
                 if (Verbose) Note?.Invoke(d < 0.3f ? "roam: there" : $"roam: given up {d:0.0} short (stuck or slow)");
@@ -771,6 +1029,7 @@ namespace Astra.Unity
         {
             float dt = Mathf.Min(f.DeltaTime, 0.1f);
             if (dt <= 0 || !f.Her.Placed) return;
+            GetUp(); // sat down while you were away: what she waits for now is standing
             var her = f.Her;
             int frame = Time.frameCount;
             // Not a Step: the next Step sees the gap and reseeds what it knows of the player.
