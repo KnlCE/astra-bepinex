@@ -29,6 +29,8 @@ using UnityEngine.Rendering;
 /// over her legs, the way ULTRAKILL composites its blood there.
 /// <c>-astraTimes</c>: no frame-rate limit, and at the quit the log says how long the frames after the third second
 /// took (median, 95th percentile).
+/// <c>-astraRate N</c>: N frames a second instead of 60. <c>-astraWay file</c>: in a 2D scene, where the player
+/// and she were in every frame (time, player x and y, her x, y and size), to see that she goes evenly.
 /// <c>-astraScene flat</c> and <c>flat-deep</c> are a 2D game: <see cref="FlatScene"/>.
 /// </para>
 /// </summary>
@@ -50,6 +52,9 @@ public sealed class Testbed : MonoBehaviour
     bool dark, glass, foreign;
     FlatScene flat;
     System.Collections.Generic.List<float> times;
+    string wayFile;
+    Transform hers;
+    readonly System.Text.StringBuilder way = new System.Text.StringBuilder();
     string flatKind;
     Light lamp, torch;
     Light[] party;
@@ -64,6 +69,7 @@ public sealed class Testbed : MonoBehaviour
         {
             if (args[i] == "-astraShots") shots = args[i + 1];
             if (args[i] == "-astraEvery") nextShot = shotEvery = float.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
+            if (args[i] == "-astraWay") wayFile = args[i + 1];
             if (args[i] == "-astraQuit") quitAt = float.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
             if (args[i] == "-astraScene") { dark = args[i + 1] == "dark"; glass = args[i + 1] == "glass"; if (args[i + 1].StartsWith("flat")) flatKind = args[i + 1]; }
         }
@@ -73,6 +79,12 @@ public sealed class Testbed : MonoBehaviour
         {
             times = new System.Collections.Generic.List<float>(65536);
             Application.targetFrameRate = -1;
+            QualitySettings.vSyncCount = 0;
+        }
+        int rate = Array.IndexOf(args, "-astraRate");
+        if (rate >= 0)
+        {
+            Application.targetFrameRate = int.Parse(args[rate + 1]);
             QualitySettings.vSyncCount = 0;
         }
         if (flatKind != null)
@@ -91,6 +103,18 @@ public sealed class Testbed : MonoBehaviour
         }
         if (Application.isBatchMode && GraphicsSettings.renderPipelineAsset == null) StartCoroutine(DrawUndrawn());
         Debug.Log($"[testbed] ready (offscreen: {offscreen != null}, shots: {shots ?? "none"})");
+    }
+
+    void LateUpdate()
+    {
+        if (wayFile == null || flat == null) return;
+        if (hers == null)
+            foreach (var r in Resources.FindObjectsOfTypeAll<MeshRenderer>())
+                if (r.name == "Astra") hers = r.transform;
+        var p = flat.Position;
+        var at = hers != null && hers.GetComponent<MeshRenderer>().enabled ? hers.position : new Vector3(float.NaN, 0, 0);
+        way.AppendFormat(System.Globalization.CultureInfo.InvariantCulture, "{0} {1} {2} {3} {4} {5}\n",
+            Time.unscaledTime, p.x, p.y, at.x, at.y, hers != null ? hers.localScale.y : 0);
     }
 
     void BuildWorld()
@@ -502,6 +526,8 @@ public sealed class Testbed : MonoBehaviour
         }
         if (quitAt > 0 && t > quitAt)
         {
+            if (wayFile != null) File.WriteAllText(wayFile, way.ToString());
+            wayFile = null;
             if (times != null && times.Count > 0)
             {
                 times.Sort();

@@ -40,6 +40,8 @@ namespace Astra.Bridge
         internal const float Slowest = 0.25f;
         /// <summary>How much faster than they went she goes when far behind, at most.</summary>
         internal const float Hurry = 1.6f;
+        /// <summary>How fast she takes up another pace, shares of theirs a second: a sudden one reads as a jerk.</summary>
+        internal const float Eases = 1.5f;
 
         struct Step
         {
@@ -53,7 +55,7 @@ namespace Astra.Bridge
         readonly List<Step> steps = new List<Step>();
         // She is on the way from steps[at] to steps[at + 1], this long into it.
         int at;
-        float into, still, aloft, landing;
+        float into, still, aloft, landing, pace = 1;
         float lastX, lastY, lastZ, since;
         bool known;
 
@@ -199,11 +201,14 @@ namespace Astra.Bridge
         {
             float left = Left;
             if (!Moving && left > start) Moving = true;
-            float pace = 1 + (Hurry - 1) * Math.Max(0, Math.Min(1, (left - start) / Math.Max(start, 1e-3f)));
+            float asked = Moving ? 1 + (Hurry - 1) * Math.Max(0, Math.Min(1, (left - start) / Math.Max(start, 1e-3f))) : 1;
+            pace += Math.Max(-Eases * dt, Math.Min(Eases * dt, asked - pace));
             float time = dt * pace;
+            // They have jumped and are away already: she comes up to the edge, and waits there.
+            bool away = Apart(X, Y, Z, lastX, lastY, lastZ) > start;
             while (Moving && time > 0)
             {
-                if (into <= 0 && steps[at].Rest && (Left <= keep || !Lands(keep))) Moving = false;
+                if (into <= 0 && steps[at].Rest && ((Left <= keep && !away) || !Lands(keep))) Moving = false;
                 if (!Moving || at + 1 >= steps.Count) break;
                 float need = steps[at + 1].Took - into;
                 if (time < need)
@@ -218,6 +223,7 @@ namespace Astra.Bridge
                     at++;
                 }
             }
+            if (!Moving) pace = 1;
             var a = steps[at];
             float k = 0;
             var b = a;
