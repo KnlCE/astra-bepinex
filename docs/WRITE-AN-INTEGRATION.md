@@ -234,6 +234,7 @@ from.
 |---|---|
 | `Scale` | her size in this world (1 = her own height in metres) |
 | `MatchPlayerHeight` | her height as a fraction of `PlayerInfo.Height`; wins over `Scale` when the height is known |
+| `Flat` | true: a 2D game, she is one of its sprites and goes the way the player went, jumps included; false: never. Unset, it is seen from the player the foundation finds — an integration with its own `UsePlayer` says it itself. In a 2D game `Feet`, `Grounded` and `Height` are all she needs, and she is sized to the player (`MatchPlayerHeight` 1) unless `Scale` or `MatchPlayerHeight` is set |
 | `KeepDistance`, `FollowStart`, `TeleportDistance`, `MaxSpeed`, `RoamRadius` | how she follows (`RoamRadius`: how far she wanders while the player stands; 0 = never; `MaxSpeed` only lowers her run, `Gait.Top`) |
 | `GroundLayers` | comma-separated layer names she walks on and bumps into |
 | `GroundMask` | the same as a layer mask; wins over `GroundLayers` |

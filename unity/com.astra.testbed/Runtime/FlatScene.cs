@@ -10,14 +10,14 @@ using UnityEngine;
 /// </summary>
 sealed class FlatScene
 {
-    const float Speed = 5, Leap = 9;
+    const float Speed = 5, Leap = 11;
     /// <summary>Where the player goes, one after the other: x to reach, or a wait in seconds.</summary>
     static readonly (float x, float wait, bool door)[] Plan =
     {
-        (20, 0, false), (20, 3, false), (2, 0, false), (2, 4, false), (62, 0, true), (74, 0, false), (74, 60, false),
+        (24, 0, false), (24, 3, false), (2, 0, false), (2, 4, false), (62, 0, true), (74, 0, false), (74, 60, false),
     };
     /// <summary>Jumps on the way: passing this x to the right, or to the left.</summary>
-    static readonly float[] Right = { 5.4f, 11.6f }, Left = { 9.8f };
+    static readonly float[] Right = { 5.4f, 12.6f }, Left = { 9.8f };
 
     readonly Camera cam;
     readonly Rigidbody2D body;
@@ -40,11 +40,11 @@ sealed class FlatScene
         for (int i = 0; i < 24; i++) Sprite("Brick", -10 + i * 4, 2 + i % 3, 1.4f, 0.7f, new Color(0.33f, 0.4f, 0.53f), -10, false);
         var earth = new Color(0.35f, 0.5f, 0.3f);
         Sprite("Ground", -3, -1, 18, 2, earth, -5, true);
-        Sprite("Ground", 17, -1, 16, 2, earth, -5, true);
-        Sprite("Platform", 14.5f, 1.75f, 4, 0.5f, new Color(0.6f, 0.45f, 0.25f), -5, true);
+        Sprite("Ground", 18, -1, 18, 2, earth, -5, true);
+        Sprite("Platform", 17, 2.2f, 4, 0.5f, new Color(0.6f, 0.45f, 0.25f), -5, true);
         Sprite("Other room", 68, -1, 20, 2, new Color(0.5f, 0.35f, 0.45f), -5, true);
         Sprite("Pillar", 3, 1.5f, 0.6f, 5, new Color(0.08f, 0.08f, 0.1f), 10, false);
-        Sprite("Pillar", 18.2f, 1.5f, 0.6f, 5, new Color(0.08f, 0.08f, 0.1f), 10, false);
+        Sprite("Pillar", 21.5f, 1.5f, 0.6f, 5, new Color(0.08f, 0.08f, 0.1f), 10, false);
 
         var player = Sprite("Player", -4, 0.8f, 0.8f, 1.6f, new Color(0.25f, 0.55f, 1f), 0, true);
         player.tag = "Player";

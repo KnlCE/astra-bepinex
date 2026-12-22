@@ -13,7 +13,7 @@ using UnityEngine.Rendering;
 /// <see cref="CharacterController"/> — that walks a loop, runs, jumps, while a third-person camera
 /// follows and now and then whips round (the turn that shows ghosting).
 /// <para>
-/// Command line: <c>-astraShots &lt;dir&gt;</c> saves a PNG every 4 s; <c>-astraQuit &lt;s&gt;</c> quits
+/// Command line: <c>-astraShots &lt;dir&gt;</c> saves a PNG every 4 s (<c>-astraEvery &lt;s&gt;</c>: as often as that); <c>-astraQuit &lt;s&gt;</c> quits
 /// then; <c>-astraOffscreen</c> renders into a texture (batch mode has no window);
 /// <c>-astraScene dark</c> is the LIGHT test instead of the walk: a closed room the sun cannot reach,
 /// a near-black ambient (what a cave's baked probes give), and — one after the other, 4 s each —
@@ -60,6 +60,7 @@ public sealed class Testbed : MonoBehaviour
         for (int i = 0; i < args.Length - 1; i++)
         {
             if (args[i] == "-astraShots") shots = args[i + 1];
+            if (args[i] == "-astraEvery") nextShot = shotEvery = float.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
             if (args[i] == "-astraQuit") quitAt = float.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
             if (args[i] == "-astraScene") { dark = args[i + 1] == "dark"; glass = args[i + 1] == "glass"; if (args[i + 1].StartsWith("flat")) flatKind = args[i + 1]; }
         }
@@ -79,6 +80,7 @@ public sealed class Testbed : MonoBehaviour
             offscreen = new RenderTexture(1280, 720, 24) { name = "Testbed offscreen" };
             cam.targetTexture = offscreen;
         }
+        if (Application.isBatchMode && GraphicsSettings.renderPipelineAsset == null) StartCoroutine(DrawUndrawn());
         Debug.Log($"[testbed] ready (offscreen: {offscreen != null}, shots: {shots ?? "none"})");
     }
 
@@ -467,6 +469,20 @@ public sealed class Testbed : MonoBehaviour
         Shoot();
     }
 
+    /// <summary>A Windows player in batch mode draws no camera by itself (a Linux one does): the frames it did not
+    /// draw are drawn here.</summary>
+    IEnumerator DrawUndrawn()
+    {
+        int drawn = -1;
+        Camera.onPreCull += c => { if (c == cam) drawn = Time.frameCount; };
+        var end = new WaitForEndOfFrame();
+        while (true)
+        {
+            yield return end;
+            if (drawn != Time.frameCount) cam.Render();
+        }
+    }
+
     void Shoot()
     {
         if (shots != null && t > nextShot)
@@ -496,6 +512,6 @@ public sealed class Testbed : MonoBehaviour
             File.WriteAllBytes(path, tex.EncodeToPNG());
             Destroy(tex);
         }
-        Debug.Log($"[testbed] {name}: player {(flat != null ? flat.Position : body.transform.position)}");
+        Debug.Log($"[testbed] {name}: frame {Time.frameCount} at {t:0.00} s, player {(flat != null ? flat.Position : body.transform.position)}");
     }
 }

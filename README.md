@@ -28,6 +28,9 @@ games (BepInEx 6), built from one code base.
   the nearest object tagged `Player` (else the camera) through the game's own colliders, lit by
   its sun. A **game integration** only REFINES who the player really is, the camera, her size and
   raw facts for her animation set — see below.
+- **2D games** (new, run on the testbed only so far): where the player has a body of Unity's 2D physics she is one of
+  the game's own sprites, beside the player's: its foreground and interface cover her. She goes the way the player went,
+  jumps included, and is sized to them. The player is the object tagged `Player` (or `PlayerObject` in the config).
 - macOS is not supported.
 
 ## How it works
@@ -109,6 +112,7 @@ change the DEFAULTS; a value you change here always wins:
 | Picture | `BeforeTransparents` | `auto` | with BeforePostProcessing: `before` = drawn before the game's transparent objects (particles, glass, water in front of her cover her), `after` = over all of them (0.6.1); `auto` = before, unless a Built-in game runs its own effects there |
 | Picture | `MatchEffects` | true | Built-in games where she is drawn after the game's image effects (a game that reads its camera's depth texture for its own outlines or fog): measure what those effects do to the game's own picture (colour grading, exposure, tonemapper) and light her the same way |
 | Picture | `MatchLight` | 1 | the same games: how far the brightness and colour of the game's picture about her move her light (0 = not at all, 1 = all the way, within 0.85..1.35 of the shown brightness, about ×0.70..×1.94 in light) — a bright room brightens her; a dark place darkens her a little, at no more than half of this |
+| Picture | `Flat` | auto | 2D games: she is one of the game's sprites and goes the way the player went. auto = when the player has a body of Unity's 2D physics; `on` / `off` = always / never |
 | Picture | `SendLight` | `true` | light her with the game's sun |
 | Diagnostics | `PictureAge` | `false` | every 10 s, log how old her picture is when shown (game frames and ms) and how far the camera turned and moved meanwhile: for a report when she lags or shakes |
 | Diagnostics | `Follow` | `false` | every 5 s, log what the stock follower decides (her mode, your distance and pace), each stroll she takes and why none was found: for a report when she will not move or keeps too close |
