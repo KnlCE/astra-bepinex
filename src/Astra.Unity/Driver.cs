@@ -501,11 +501,11 @@ namespace Astra.Unity
             {
                 if (byPicture)
                 {
-                    if (main != null && frame.Player?.Root != null)
+                    if (main != null && frame.Player?.Root is GameObject body && body != null)
                     {
                         var eye = main.transform;
                         view = Mathf.Max(view, FlatLook.View(main.orthographic, main.orthographicSize, main.fieldOfView,
-                            Vector3.Dot(frame.Player.Root.position - eye.position, eye.forward)));
+                            Vector3.Dot(body.transform.position - eye.position, eye.forward)));
                     }
                     height = FlatLook.Beside(height, view);
                 }
