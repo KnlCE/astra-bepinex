@@ -262,12 +262,12 @@ A brain is an `IBrain` with one method, `Step(FrameContext f)`, called every fra
 | `Her` | where she is; the brain writes it |
 | `Params`, `Cues` | raw facts and cues (below) |
 | `Default` | the stock follower |
-| `Follow` | the follow settings in effect (`KeepDistance`, `FollowStart`, `TeleportDistance`, `MaxSpeed`, `RoamRadius`) |
+| `Follow` | the follow settings in effect (`KeepDistance`, `FollowStart`, `TeleportDistance`, `MaxSpeed`, `RoamRadius`); when the player has made her bigger in Astra, the first two and the last are farther than what you set: read them here, never your own constants |
 | `HerHeight` | how tall she stands now, in this game's units: yours times the size the player set in Astra |
 | `GroundMask` | the layers she walks on |
 | `Raycast`, `CapsuleCast`, `GroundBelow` | physics queries that skip the player's own colliders and triggers |
 | `SupportBelow(point, reach, radius, out hit)` | the ground a foot stands on: under its centre, or where that is a hole deeper than a step, the highest walkable face under a disc (a crack narrower than it is no hole); `skipMovingBodies` leaves out bodies the physics moves |
-| `TrySpotNear(feet, forward, distance, out spot)` | a place to stand about `distance` from the feet: in front at a side first, then the sides, then straight ahead, then behind; false when there is none |
+| `TrySpotNear(feet, forward, distance, out spot)` | a place to stand about `distance` from the feet: in front at a side first, then the sides, then straight ahead, then behind; made bigger by the player, nearer when there is none that far; false when there is none |
 | `Hold(lookAt)` | stay where she is under gravity, turned toward `lookAt` once it is over 20° off; walking, she stops dead (for a spot she must stand on exactly) |
 | `Halt(lookAt)` | as `Hold`, after she comes to a halt in her stride as a person does (about 0.4 units from a walk, 1.4 from a jog at 3, under a second), never off the ground she stands on, and short of the player's personal space — braking harder (a stride, not a frame) when halted at its edge still walking, which may carry her up to 0.4 units into it (an order to wait, a walk that ends by the player: better end it before `KeepDistance` at a walk's speed) |
 

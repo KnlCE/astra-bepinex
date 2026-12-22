@@ -514,7 +514,9 @@ namespace Astra.Unity
             var dir = eased > 0.3f ? paceVel / eased : new Vector3(playerVel.x, 0, playerVel.z).normalized;
             var right = new Vector3(dir.z, 0, -dir.x);
             if (Vector3.Dot(-flatToPlayer, right) * side < -0.5f) side = -side;
-            var spot = seen + Quaternion.AngleAxis(side * tripAngle, Vector3.up) * dir * tripDistance;
+            var beside = Quaternion.AngleAxis(side * tripAngle, Vector3.up) * dir;
+            bool walled = f.Wider > 1 && f.Raycast(seen + Vector3.up * 1.2f, beside, tripDistance, out _);
+            var spot = seen + beside * RoomLaw.Beside(tripDistance, f.Wider, walled);
             aim = spot;
             var toSpot = spot - (target - flatToPlayer);
             toSpot.y = 0;
