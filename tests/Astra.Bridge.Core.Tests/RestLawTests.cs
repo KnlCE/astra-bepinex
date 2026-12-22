@@ -38,6 +38,16 @@ public class RestLawTests
         r = Away(RestLaw.After + 2);
         r.Step(0.1f, true, 90 + RestLaw.Turned + 1);
         Assert.Equal(Pastime.Stroll, r.Pick(0));
+        // Up or down as much as to a side.
+        r = Away(RestLaw.After + 2);
+        r.Step(0.1f, true, 90, -RestLaw.Turned - 1);
+        Assert.Equal(Pastime.Stroll, r.Pick(0));
+        // A step too slow to be a walk by its pace: it is measured from where they stood.
+        r = Away(RestLaw.After + 2);
+        for (int i = 0; i < 5; i++) r.Step(0.1f, true, 90, 0, i * RestLaw.Stepped / 5);
+        Assert.Equal(Pastime.Rest, r.Pick(0));
+        for (int i = 5; i < 8; i++) r.Step(0.1f, true, 90, 0, i * RestLaw.Stepped / 5);
+        Assert.Equal(Pastime.Stroll, r.Pick(0));
         // A slow turn adds up: it is measured from where they last looked, not from frame to frame.
         r = new RestLaw();
         for (int i = 0; i < 2000; i++) r.Step(0.1f, true, i * 0.2f);
@@ -116,16 +126,18 @@ public class RestLawTests
     }
 
     [Theory]
-    [InlineData(1.62f, 0f, 1f, true)]    // a player's eyes, level
-    [InlineData(1.62f, -30f, 1f, true)]  // looking down a little
-    [InlineData(1.62f, -50f, 1f, false)] // at the floor
-    [InlineData(1.62f, 40f, 1f, false)]  // at the ceiling
-    [InlineData(0.6f, 0f, 1f, false)]    // crouched
-    [InlineData(3.0f, -20f, 1f, false)]  // a camera high up behind them
-    [InlineData(2.6f, -5f, 1.7f, true)]  // she and they are bigger
-    [InlineData(1.62f, float.NaN, 1f, false)]
-    public void Only_a_lens_her_face_gets_to_is_one_to_visit(float up, float pitch, float scale, bool fits) =>
-        Assert.Equal(fits, RestLaw.LensFits(up, pitch, scale));
+    [InlineData(1.45f, 0f, 1f, 0.4f)]   // a player's eyes a little over hers, level
+    [InlineData(1.62f, -30f, 1f, 0.4f)] // over her head, looking down
+    [InlineData(1.62f, 0f, 1f, 0.63f)]  // over her head, level: from farther, or he sees nothing of her
+    [InlineData(1.8f, 0f, 1f, 0f)]      // too high for that
+    [InlineData(1.62f, -50f, 1f, 0f)]   // at the floor
+    [InlineData(1.62f, 40f, 1f, 0f)]    // at the ceiling
+    [InlineData(0.6f, 0f, 1f, 0f)]      // crouched
+    [InlineData(3.0f, -20f, 1f, 0f)]    // a camera high up behind them
+    [InlineData(2.6f, -5f, 1.7f, 0.68f)] // she and they are bigger
+    [InlineData(1.62f, float.NaN, 1f, 0f)]
+    public void Before_a_lens_she_stands_where_it_sees_her(float up, float pitch, float scale, float away) =>
+        Assert.Equal(away, RestLaw.LensAway(up, pitch, scale), 0.01f);
 
     [Fact]
     public void Any_fit_place_may_be_taken_a_near_one_more_often()
