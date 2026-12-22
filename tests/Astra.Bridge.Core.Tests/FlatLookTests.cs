@@ -34,6 +34,21 @@ namespace Astra.Bridge.Tests
         }
 
         [Fact]
+        public void Her_own_height_is_the_first_pictures_until_another_character_stands_there()
+        {
+            var her = new FlatLook.Drawn();
+            her.See(0, true, 0);                                    // an empty picture says nothing
+            Assert.Equal(0, her.Tall);
+            her.See(0.6f, true, 0);
+            Assert.Equal(0.6f, her.Tall);
+            for (double t = 0; t < 5; t += 0.02) her.See(t % 1 < 0.5 ? 0.61f : 0.8f, true, t);  // a hop as she stands
+            for (double t = 5; t < 9; t += 0.02) her.See(0.8f, false, t);                         // arms up as she runs
+            Assert.Equal(0.6f, her.Tall);
+            for (double t = 9; t < 11; t += 0.02) her.See(1, true, t);
+            Assert.Equal(1, her.Tall);
+        }
+
+        [Fact]
         public void The_height_is_read_only_while_they_stand_and_not_at_a_take_off_or_a_landing()
         {
             const float dt = 1 / 60f;

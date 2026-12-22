@@ -68,7 +68,7 @@ namespace Astra.Unity
             drawn = nextPicture = 0;
         }
 
-        /// <summary>Their height as drawn (<see cref="FlatLook.Tall"/>), and when the picture is looked at again.</summary>
+        /// <summary>Their height as drawn (<see cref="FlatLook.Tall"/>), 0 until they have stood still; when the picture is looked at again.</summary>
         float drawn, nextPicture;
         FlatLook.Calm calm;
 
@@ -81,9 +81,9 @@ namespace Astra.Unity
             {
                 nextPicture = Time.unscaledTime + 0.25f;
                 var picture = WorldCard.Body(player);
-                if (picture != null) drawn = FlatLook.Tall(drawn, picture.bounds.max.y - feet.y, height);
+                drawn = FlatLook.Tall(drawn, picture != null ? picture.bounds.max.y - feet.y : 0, height);
             }
-            return new PlayerInfo { Feet = feet, Root = player, Grounded = grounded, Height = Mathf.Max(height, drawn) };
+            return new PlayerInfo { Feet = feet, Root = player, Grounded = grounded, Height = drawn };
         }
 
         PlayerInfo? picked;

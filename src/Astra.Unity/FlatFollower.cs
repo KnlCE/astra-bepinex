@@ -13,6 +13,8 @@ namespace Astra.Unity
     {
         readonly FlatTrail trail = new FlatTrail();
         GameObject of;
+        /// <summary>The player's height, the last known.</summary>
+        float height = 1.55f;
         /// <summary>Degrees she turns a second.</summary>
         const float Turn = 720f;
 
@@ -25,7 +27,9 @@ namespace Astra.Unity
                 of = you.Root;
                 trail.Clear();
             }
-            float size = Mathf.Max(f.Scale, 1e-3f), height = you.Height > 0 ? you.Height : size * 1.5f;
+            // Distances by the player and not by her scale: a chibi made as tall as they are has a larger one.
+            if (you.Height > 0) height = you.Height;
+            float size = height / 1.55f;
             float keep = f.Follow.KeepDistance * size;
             trail.Follow(you.Feet.x, you.Feet.y, you.Feet.z, you.Grounded, height,
                 keep, Mathf.Max(f.Follow.FollowStart * size, keep * 1.2f), f.Follow.TeleportDistance * size, f.DeltaTime);

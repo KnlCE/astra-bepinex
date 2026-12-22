@@ -15,7 +15,7 @@ namespace Astra.Unity
         Action<Camera> showCard;
         /// <summary>This game is a 2D one.</summary>
         bool flat;
-        bool cardShown;
+        bool cardShown, sizedToPlayer, sizedToPicture;
 
         /// <summary>Is the game flat? Said by the player's config, then the integration, then by the player the
         /// foundation found; with none found (a menu, a load) it stays as it was.</summary>
@@ -43,7 +43,8 @@ namespace Astra.Unity
         [MethodImpl(MethodImplOptions.NoInlining)]
         void ShowCard(Camera cam)
         {
-            cardShown = flat && wasShown && her.Placed;
+            // Not before her size is known: she would swell before their eyes.
+            cardShown = flat && wasShown && her.Placed && (matched >= 0 || !sizedToPlayer);
             card.Update(ring, shots, cam, frame.Player?.Root, her.Position, HerHeight * scale, cardShown);
         }
     }

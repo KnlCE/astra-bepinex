@@ -37,7 +37,12 @@ namespace Astra.Unity
         int pixels;
         Renderer beside;
         float nextLook;
-        bool have;
+        bool have, stands;
+        Vector3 lastFeet;
+        FlatLook.Drawn drawn;
+
+        /// <summary>How tall her character is drawn, as a share of the height she is given; 0 until a picture came.</summary>
+        internal float Tall => drawn.Tall;
 
         internal Action<string> Note;
 
@@ -80,14 +85,16 @@ namespace Astra.Unity
         /// <summary>Before the game's camera renders: the newest picture of her, where she is now.</summary>
         public void Update(FrameRing ring, CameraFeed shots, Camera cam, GameObject player, Vector3 feet, float height, bool show)
         {
-            if (!show || ring == null)
+            if (ring == null)
             {
                 Hide();
                 return;
             }
             Ensure();
+            stands = (feet - lastFeet).sqrMagnitude < 1e-8f;
+            lastFeet = feet;
             Take(ring, shots);
-            if (!have)
+            if (!have || !show)
             {
                 Hide();
                 return;
@@ -122,7 +129,10 @@ namespace Astra.Unity
                 fixed (byte* to = straight)
                 {
                     CardPixels.Straight((byte*)f.Colour, to, w, h);
+                    int first = CardPixels.Top((byte*)f.Colour, w, h);
                     if (!ring.StillValid(ref f)) return; // torn: the last whole picture stays
+                    // Her feet are half her height under the lens's middle (LensOn).
+                    if (first < h) drawn.See((0.5f - (float)(y + first) / f.Height) * Holds + 0.5f, stands, Time.unscaledTime);
                     if (texture == null || texture.width != w || texture.height != h)
                     {
                         if (texture != null) UnityEngine.Object.Destroy(texture);

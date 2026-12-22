@@ -63,7 +63,7 @@ namespace Astra.Unity
                 RingPath = c.Bind("Connection", "RingPath", "",
                     "Map the frame ring from here instead of where Astra says (a path, or a Windows mapping name). Empty = automatic."),
 
-                Scale = c.Bind("Astra", "Scale", 1f, "Her size in this game's world (1 = her own height in metres)."),
+                Scale = c.Bind("Astra", "Scale", 1f, "Her size in this game's world (1 = her own height in metres; in a 2D game, 1 = as tall as the player)."),
                 PlayerObject = c.Bind("Follow", "PlayerObject", "",
                     "Name of the GameObject she follows. Empty = automatic (this game's integration, else the nearest object tagged Player, else the camera)."),
                 KeepDistance = c.Bind("Follow", "KeepDistance", 1.6f, "Her personal space: she never comes closer to you on her own (game units)."),

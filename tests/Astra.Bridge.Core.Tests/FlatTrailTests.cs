@@ -147,6 +147,31 @@ namespace Astra.Bridge.Tests
             Assert.True(r.Her.X > x0 + 4.9f, $"she stayed at {r.Her.X:0.00}");
         }
 
+        /// <summary>A game moves its player at the steps of its physics, not at every picture.</summary>
+        [Theory]
+        [InlineData(60, 50)]
+        [InlineData(144, 50)]
+        [InlineData(330, 50)]
+        [InlineData(330, 330)]
+        [InlineData(30, 50)]
+        public void She_goes_evenly_whatever_the_frame_rate(int frames, int physics)
+        {
+            const float speed = 8.3f, height = 2.02f;
+            var her = new FlatTrail();
+            float dt = 1f / frames, was = 0, most = 0, least = float.MaxValue;
+            for (int i = 0; i < frames * 6; i++)
+            {
+                float x = (float)Math.Floor((double)i / frames * physics) / physics * speed;
+                her.Follow(x, 0, 0, true, height, 2.1f, 4.5f, 39, dt);
+                float went = (her.X - was) / dt;
+                was = her.X;
+                if (i < frames * 2) continue;           // under way by now
+                most = Math.Max(most, went);
+                least = Math.Min(least, went);
+            }
+            Assert.True(most < speed * 1.7f && least > speed * 0.5f, $"she goes {least:0.0}..{most:0.0} a second beside {speed}");
+        }
+
         [Fact]
         public void A_jump_on_the_spot_is_not_copied()
         {

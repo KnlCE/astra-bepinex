@@ -483,15 +483,21 @@ namespace Astra.Unity
             bool playerSetScale = settings.Scale.Value != (float)settings.Scale.DefaultValue;
             // A 2D game's units are any size: there she is sized to the player unless told otherwise.
             float? match = d?.MatchPlayerHeight ?? (flat && d?.Scale == null ? 1f : (float?)null);
-            if (playerSetScale || !match.HasValue)
+            // There the player's own Scale is beside the hero's height, not beside metres.
+            bool byPicture = flat && match.HasValue;
+            sizedToPlayer = byPicture || (match.HasValue && !playerSetScale);
+            if (!sizedToPlayer)
             {
                 matched = -1;
                 return fixedScale;
             }
             float height = frame.Player?.Height ?? 0;
-            if (height > 0 && !float.IsInfinity(height))
+            if (byPicture != sizedToPicture) matched = -1;
+            sizedToPicture = byPicture;
+            if (height > 0 && !float.IsInfinity(height) && !(byPicture && card.Tall <= 0))
             {
-                float wanted = Mathf.Clamp(height * match.Value / HerHeight, 0.05f, 20f);
+                float share = byPicture ? match.Value * settings.Scale.Value / card.Tall : match.Value;
+                float wanted = Mathf.Clamp(height * share / HerHeight, 0.05f, 20f);
                 if (matched < 0)
                 {
                     matched = pending = wanted; // the first height: at once, before she is seen

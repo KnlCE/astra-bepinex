@@ -40,6 +40,31 @@ namespace Astra.Bridge
             Math.Max(shape, Math.Max(seen, Math.Min(picture, Tallest * shape)));
 
         /// <summary>
+        /// How tall her character is drawn, as a share of the height the lens is laid for: a chibi about half. Read
+        /// off her pictures, for in a 2D game she is as tall as the player whatever she wears: its hero may be a
+        /// chibi too. The first picture's at once; then only another height kept standing (another character).
+        /// </summary>
+        internal struct Drawn
+        {
+            /// <summary>0 until seen.</summary>
+            internal float Tall;
+            double since;
+            bool other;
+
+            internal void See(float tall, bool stands, double now)
+            {
+                if (tall < 0.15f) return;
+                if (Tall <= 0) Tall = tall;
+                bool differs = stands && Math.Abs(tall - Tall) > 0.06f * Tall;
+                if (!differs || !other) since = now;
+                other = differs;
+                if (!differs || now - since < 1) return;
+                Tall = tall;
+                other = false;
+            }
+        }
+
+        /// <summary>
         /// When the player's height may be read off their picture: once they have stood without rising or sinking for
         /// <see cref="Settles"/>. In a jump the picture and the shape are of different moments, and the gap between
         /// them reads as height.

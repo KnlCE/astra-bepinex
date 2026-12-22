@@ -11,6 +11,19 @@ namespace Astra.Bridge
     /// </summary>
     internal static class CardPixels
     {
+        /// <summary>The first row with something of her in it, from the top; <paramref name="h"/> for none.</summary>
+        internal static unsafe int Top(byte* from, int w, int h)
+        {
+            for (int y = 0; y < h; y++)
+            {
+                byte* a = from + (long)y * w * 4 + 3;
+                int solid = 0;
+                for (int x = 0; x < w; x++, a += 4)
+                    if (*a >= 128 && ++solid > 1) return y;
+            }
+            return h;
+        }
+
         internal static unsafe void Straight(byte* from, byte* to, int w, int h)
         {
             for (int y = 0; y < h; y++)

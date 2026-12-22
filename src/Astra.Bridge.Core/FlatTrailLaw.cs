@@ -177,8 +177,16 @@ namespace Astra.Bridge
             // Never the step she is on, nor the ones up to where she lands.
             int first = into > 0 ? at + 1 : at;
             while (first < steps.Count && !steps[first].Rest) first++;
-            for (int i = first; i < steps.Count - 1; i++)
+            // Gone off and come back, not still on the way from there: a game moves its player at the steps of its
+            // physics, so the same place comes many pictures in a row.
+            int l = steps.Count - 1;
+            if (l < first) return false;
+            float gone = Apart(x, y, z, steps[l].X, steps[l].Y, steps[l].Z);
+            for (int i = l; i > first; i--) gone += steps[i].Way;
+            for (int i = first; i < l; i++)
             {
+                if (i > first) gone -= steps[i].Way;
+                if (gone < 2 * near) return false;
                 if (!steps[i].Rest || Apart(x, y, z, steps[i].X, steps[i].Y, steps[i].Z) > near) continue;
                 steps.RemoveRange(i + 1, steps.Count - i - 1);
                 since = 0;
