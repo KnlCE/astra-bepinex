@@ -449,6 +449,8 @@ namespace Astra.Sdk
         internal IPathHint Trail;
         /// <summary>Her size beside her authored one.</summary>
         internal float Scale = 1;
+        /// <summary>The part of it the player set in Astra (1 = 100 %).</summary>
+        internal float PlayersSize = 1;
         /// <summary>
         /// How tall she stands in this game's units NOW, feet to the top of the head: what you size a hold,
         /// a seat or a hint by her body with, never a constant. The size you gave her

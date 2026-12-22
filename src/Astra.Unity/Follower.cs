@@ -119,6 +119,8 @@ namespace Astra.Unity
         // Roam: where to, how fast, for how long at most.
         Vector3 roamTo;
         float roamSpeed, roamLeft;
+        /// <summary>Her paces at the size the player set (<see cref="GaitLaw.PaceAt"/>).</summary>
+        float ownPace = 1;
         // Halting to stand at the edge of your personal space (GaitLaw.HaltBefore), until she stands or no longer
         // nears you.
         bool bracing;
@@ -150,6 +152,7 @@ namespace Astra.Unity
             // Without the integration's own path hint, the way you went (TrailHint) — not for a stroll: that ends at
             // what is in its way, as ever.
             var given = f.Paths;
+            ownPace = GaitLaw.PaceAt(f.PlayersSize);
             try
             {
                 Go(f);
@@ -500,7 +503,7 @@ namespace Astra.Unity
                     return Vector3.zero;
                 }
                 float left = away - stopAt;
-                float sp = Mathf.Min(WalkUpTop, WalkUp + Mathf.Max(0, left - 1f) * WalkUpPerUnit, GaitLaw.Top);
+                float sp = Mathf.Min(ownPace * Mathf.Min(WalkUpTop, WalkUp + Mathf.Max(0, left - 1f) * WalkUpPerUnit), GaitLaw.Top);
                 return towardPlayer * Mathf.Min(sp, gait.ArriveSpeed(left) + 0.3f);
             }
             // You walk: she keeps her place beside you, on the side she is on (switching only once
@@ -637,8 +640,8 @@ namespace Astra.Unity
                     continue;
                 }
                 roamTo = ground.point;
-                roamSpeed = Range(StandLaw.StrollSlowest, StandLaw.StrollFastest);
-                roamLeft = 10f;
+                roamSpeed = Range(StandLaw.StrollSlowest, StandLaw.StrollFastest) * ownPace;
+                roamLeft = 10f / Mathf.Min(1, ownPace);
                 if (Verbose) Note?.Invoke($"roam: off to a spot {across:0.0} away ({Vector3.Distance(roamTo, player):0.0} from you)");
                 return true;
             }
@@ -712,8 +715,8 @@ namespace Astra.Unity
             mode = Mode.Roam;
             headway.Reset();
             roamTo = spot.At;
-            roamSpeed = Range(StandLaw.StrollSlowest, StandLaw.StrollFastest);
-            roamLeft = RestLaw.Far / StandLaw.StrollSlowest + 4f;
+            roamSpeed = Range(StandLaw.StrollSlowest, StandLaw.StrollFastest) * ownPace;
+            roamLeft = RestLaw.Far / (StandLaw.StrollSlowest * ownPace) + 4f;
             if (Verbose) Note?.Invoke($"rest: you have been away {away.AwayFor:0} s; off to sit ({token})");
             return true;
         }

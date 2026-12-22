@@ -52,6 +52,16 @@ namespace Astra.Bridge
             return maxSpeed > 0 && maxSpeed < top ? maxSpeed : top;
         }
 
+        /// <summary>
+        /// How much her own paces (her run at its fastest, a stroll, walking up to you) change with the size
+        /// <paramref name="size"/> the player set (1 = 100 %). Smaller, by as much as she is smaller: her legs go as
+        /// often as ever and her steps are short. Bigger, by its root: her steps are longer AND rarer, as a big
+        /// body's are. Why: at half her size she ran beside the player as fast as at her full one, her legs going
+        /// twice as often. A size that is no number counts as none.
+        /// </summary>
+        internal static float PaceAt(float size) =>
+            !(size > 0) || float.IsInfinity(size) ? 1 : size < 1 ? size : (float)Math.Sqrt(size);
+
         /// <summary>One step of her gait toward the velocity she wants (<paramref name="wantX"/>,
         /// <paramref name="wantZ"/>): her <paramref name="heading"/> (radians, from +x toward +z) turns at
         /// most Lateral / speed (TurnMax from a stand), she slows into a sharp turn, and her

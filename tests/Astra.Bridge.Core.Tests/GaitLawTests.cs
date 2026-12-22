@@ -489,6 +489,20 @@ public class GaitLawTests
     }
 
     [Fact]
+    public void A_smaller_her_is_slower_and_a_bigger_one_steps_rarer()
+    {
+        // How often she steps goes as her speed over her size.
+        Assert.Equal(1f, GaitLaw.PaceAt(1), 4);
+        foreach (float size in new[] { 0.5f, 0.75f }) Assert.Equal(1f, GaitLaw.PaceAt(size) / size, 4);
+        foreach (float size in new[] { 1.5f, 2f })
+        {
+            Assert.True(GaitLaw.PaceAt(size) > 1, $"at {size} no faster");
+            Assert.True(GaitLaw.PaceAt(size) / size < 0.9f, $"at {size} steps as often");
+        }
+        foreach (float none in new[] { 0f, -1f, float.NaN, float.PositiveInfinity }) Assert.Equal(1f, GaitLaw.PaceAt(none), 4);
+    }
+
+    [Fact]
     public void After_a_sprinting_player_she_falls_behind_at_her_run_and_catches_up_at_it()
     {
         // You sprint off (R.E.P.O.: 5 units/s) for 6 s with her beside you, then stand. She goes at your pace and

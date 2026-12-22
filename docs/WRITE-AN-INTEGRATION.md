@@ -336,6 +336,13 @@ behind her. Whatever pace you give `Walk` or `Step`, she runs at `Gait.Top` at m
 runs faster leaves her behind until she catches up. If your brain moves her itself, not by a gait (a
 straight step of its own, a fight's dash), move her no faster than `Gait.Top` either.
 
+`Gait.Top` follows the size the player set in Astra, so read it each frame. Made smaller, she is slower by as
+much; made bigger, she is faster by the root of it (at 200 %, 1.4 times), her steps longer and rarer. A small
+her left far behind hurries up to 1.5 times her run (never past the one she has at 100 %) when that catches
+the player up; after one who runs faster she keeps her own pace, and past `TeleportDistance` she is put beside
+them as ever. A pace of your own (a stroll, a walk to a thing) is
+yours to scale.
+
 `Step(want, dt)` takes the velocity she wants instead of a place; `ArriveSpeed(left)` is the speed
 to slow into a stop `left` on; `Stop()` stands her still at once (a teleport, a seat). Only the
 horizontal plane is the gait's: her height (ground, gravity, a fall) stays the brain's.
