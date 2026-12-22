@@ -247,6 +247,9 @@ player is not standing anyway.
 The player can also set her size for your game in Astra (Games, half to twice the size you gave her), and
 change it while they play. The foundation multiplies it in; whatever YOU fit to her body — a hold her hands
 reach, a hint above her head, the room she needs — must be sized by `f.HerHeight`, never by a constant.
+It has the size from `MatchPlayerHeight` in it already: where you reckoned her height as
+`player.Height * share`, read `f.HerHeight` instead and multiply by nothing. A constant `c` fitted when she
+stood `H` tall is `c * f.HerHeight / H`.
 
 ### Where she stands: `UseBrain`
 
