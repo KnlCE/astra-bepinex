@@ -203,7 +203,9 @@ namespace Astra.Unity
             walking = pace > Walking ? walking + dt : 0;
             // Where the CAMERA looks: a third-person body does not turn with it.
             var view = Horizontal(f.Camera.transform.forward);
-            away.Step(dt, pace < Walking, view == Vector3.zero ? float.NaN : Mathf.Atan2(view.x, view.z) * Mathf.Rad2Deg);
+            float person = Mathf.Max(f.Scale, 1e-3f);
+            away.Step(dt, pace < Walking, view == Vector3.zero ? float.NaN : Mathf.Atan2(view.x, view.z) * Mathf.Rad2Deg,
+                Mathf.Asin(Mathf.Clamp(f.Camera.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg, target.x / person, target.z / person);
 
             if (doneLeft > 0 && (doneLeft -= dt) <= 0) f.Cues.Trigger("teleport_done");
             if (vanishLeft > 0)
@@ -745,8 +747,8 @@ namespace Astra.Unity
             return false;
         }
 
-        /// <summary>The place before your lens, facing it, when there is one: her ground there, her face in the picture
-        /// (<see cref="RestLaw.LensFits"/>), nothing between, and a straight way there that does not go through you.</summary>
+        /// <summary>The place before your lens, facing it, when there is one: her ground there, she in the picture
+        /// (<see cref="RestLaw.LensAway"/>), nothing between, and a straight way there that does not go through you.</summary>
         bool LensSpot(FrameContext f, out WallSpot spot)
         {
             spot = default;
@@ -756,11 +758,14 @@ namespace Astra.Unity
             var her = f.Her.Position;
             var you = f.Player.Value.Feet;
             var eye = lens.position;
-            var at = eye + view * (RestLaw.LensOff * f.Scale);
+            float pitch = Mathf.Asin(Mathf.Clamp(lens.forward.normalized.y, -1, 1)) * Mathf.Rad2Deg;
+            float away = RestLaw.LensAway(eye.y - her.y, pitch, f.Scale);
+            if (away <= 0) return false;
+            var at = eye + view * away;
             if (!f.SupportBelow(new Vector3(at.x, her.y + 0.6f, at.z), 1.2f, feet.Radius, out var ground)) return false;
             at.y = ground.point.y;
-            float pitch = Mathf.Asin(Mathf.Clamp(lens.forward.normalized.y, -1, 1)) * Mathf.Rad2Deg;
-            if (!RestLaw.LensFits(eye.y - at.y, pitch, f.Scale)) return false;
+            // (the ground there may be a step lower than where she is now)
+            if (RestLaw.LensAway(eye.y - at.y, pitch, f.Scale) <= 0) return false;
             // Out of your body, and no nearer it on the way than where she sets off or ends.
             float apart = new Vector3(her.x - you.x, 0, her.z - you.z).magnitude, there = new Vector3(at.x - you.x, 0, at.z - you.z).magnitude;
             if (there < 0.25f * f.Scale || StandLaw.Nearest(her.x, her.z, at.x, at.z, you.x, you.z) < Mathf.Min(apart, there) - 0.1f) return false;

@@ -25,8 +25,10 @@ namespace Astra.Bridge
         internal const string Floor = "rest_floor", Lie = "rest_lie", Wall = "rest_wall", Lean = "rest_lean",
             Camera = "rest_camera", Play = "rest_play", End = "rest_end";
 
-        /// <summary>Away once they have stood this long, seconds, their view within <see cref="Turned"/> degrees.</summary>
-        internal const float After = 45f, Turned = 5f;
+        /// <summary>Away once they have stood this long, seconds, their view within <see cref="Turned"/> degrees (to a
+        /// side, up or down) and themselves within <see cref="Stepped"/> of where they stood, metres of a person's size:
+        /// a slow step back from her at their lens is no walk by its pace.</summary>
+        internal const float After = 45f, Turned = 5f, Stepped = 0.15f;
         /// <summary>Each time a stroll is due: she sits down instead, or does something of her own.</summary>
         internal const double RestChance = 0.12, OwnChance = 0.35;
         /// <summary>By a wall she can lean on standing, she does rather than sit, this often.</summary>
@@ -57,18 +59,22 @@ namespace Astra.Bridge
         /// <summary>How long <paramref name="token"/>'s end takes her, before she walks.</summary>
         internal static float EndOf(string token) => token == Lie ? GetUpLying : token == Camera ? LeaveLens : GetUp;
 
-        /// <summary>Before a lens she stands this far from it, at her authored size; a lens tilted more than this has no
-        /// place before it; and her face has to come this high over her ground to be in its picture: from bending a
-        /// little to it, to as far up as her set takes her.</summary>
-        internal const float LensOff = 0.4f, LensTilt = 35f, LensLow = 1.1f, LensHigh = 2.1f;
+        /// <summary>Before a lens she stands this far from it, at her authored size, or farther, up to <see cref="LensFar"/>,
+        /// where a lens over her would see nothing of her: her feet stay on the ground, so the top of her head,
+        /// <see cref="Crown"/> high, has to be no lower than this many degrees under the middle of its picture. A lens
+        /// tilted more than <see cref="LensTilt"/> has no place before it, nor one that looks lower than her chest.</summary>
+        internal const float LensOff = 0.4f, LensFar = 0.75f, LensTilt = 35f, LensLow = 1.1f, Crown = 1.3f, LensSees = 27f;
 
-        /// <summary>Whether a lens <paramref name="up"/> over her ground, looking <paramref name="pitch"/> degrees up
-        /// (down: negative), sees her face when she stands before it.</summary>
-        internal static bool LensFits(float up, float pitch, float scale)
+        /// <summary>How far from a lens <paramref name="up"/> over her ground, looking <paramref name="pitch"/> degrees up
+        /// (down: negative), she stands to be seen by it. 0: there is no place before it.</summary>
+        internal static float LensAway(float up, float pitch, float scale)
         {
-            if (!(Math.Abs(pitch) <= LensTilt)) return false;
-            double at = up + Math.Tan(pitch * Math.PI / 180) * LensOff * scale;
-            return at >= LensLow * scale && at <= LensHigh * scale;
+            if (!(Math.Abs(pitch) <= LensTilt) || !(scale > 0)) return 0;
+            up /= scale;
+            if (!(up + Math.Tan(pitch * Math.PI / 180) * LensOff >= LensLow)) return 0;
+            double sees = Math.Tan((LensSees - pitch) * Math.PI / 180), under = up - Crown;
+            if (under <= sees * LensOff) return LensOff * scale;
+            return under <= sees * LensFar ? (float)(under / sees) * scale : 0;
         }
         /// <summary>From a wall, her feet: her set's wall poses have her back this far behind them, units at her
         /// authored size.</summary>
@@ -97,23 +103,28 @@ namespace Astra.Bridge
             return distances.Count - 1;
         }
 
-        float awayFor, yaw, again, own;
+        float awayFor, yaw, tilt, x, z, again, own;
         float? visitSince; // she means to visit their lens: since they had been away this long
         bool haveYaw;
 
         /// <summary>How long they have been away.</summary>
         internal float AwayFor => awayFor;
 
-        /// <summary>One frame: whether they <paramref name="stand"/>, and their view's bearing, degrees.</summary>
-        internal void Step(float dt, bool stand, float view)
+        /// <summary>One frame: whether they <paramref name="stand"/>, their view's bearing and how far it
+        /// looks up, degrees, and where they are on the ground, in metres of a person's size.</summary>
+        internal void Step(float dt, bool stand, float view, float up = 0, float atX = 0, float atZ = 0)
         {
             again = Math.Max(0, again - dt);
             own = Math.Max(0, own - dt);
             if (awayFor < After) visitSince = null;
-            if (!stand || !haveYaw || Math.Abs(Off(view, yaw)) > Turned || float.IsNaN(view))
+            if (!stand || !haveYaw || Math.Abs(Off(view, yaw)) > Turned || float.IsNaN(view)
+                || Math.Abs(up - tilt) > Turned || (atX - x) * (atX - x) + (atZ - z) * (atZ - z) > Stepped * Stepped)
             {
                 awayFor = 0;
                 yaw = view;
+                tilt = up;
+                x = atX;
+                z = atZ;
                 haveYaw = !float.IsNaN(view);
             }
             else awayFor += dt;
