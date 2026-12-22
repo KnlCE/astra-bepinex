@@ -50,8 +50,11 @@ namespace Astra.Bridge
         /// <summary>What this side understands beyond the first contract, said in every hello
         /// (<c>hello.caps</c>): the engine's <c>warn</c> messages, logged through <see cref="Warn"/>; and
         /// its <c>capture</c> messages — the capture switch flipped while the game runs
-        /// (<see cref="CaptureInbox"/>).</summary>
-        static readonly string[] OurCaps = { "warn", "capture" };
+        /// (<see cref="CaptureInbox"/>); and her size as the player set it (<see cref="HerSize"/>), which
+        /// this side then multiplies in and the engine does not.</summary>
+        static readonly string[] OurCaps = { "warn", "capture", "size" };
+
+        volatile float herSize = 1;
 
         /// <summary>The capture inbox now, as the engine names it: the hello reply's, then each
         /// <c>capture</c> message's (only from an engine whose reply lists <c>capture-live</c>).</summary>
@@ -161,6 +164,11 @@ namespace Astra.Bridge
         /// the switch while the game runs (null = off: stop at once).
         /// </summary>
         public string CaptureInbox => ready ? captureInbox : null;
+
+        /// <summary>Her size in this game as the player set it in Astra (0.5..2), beside the size this game
+        /// gives her; 1 = as the game has it. The hello reply's <c>size</c>, then each <c>size</c>
+        /// message's; kept while not connected, so a dropped link never resizes her.</summary>
+        public float HerSize => herSize;
 
         /// <summary>Does the connected engine tell this game when the player flips the capture switch
         /// (<c>capture-live</c>)? Without it the switch takes effect from the game's next connection.</summary>
@@ -291,6 +299,7 @@ namespace Astra.Bridge
                     Log?.Invoke($"Astra speaks protocol v{reply.Version}, this mod v{Messages.ProtocolVersion}");
                 hello = reply;
                 captureInbox = reply.Inbox;
+                herSize = reply.Size;
                 LastError = null;
                 Interlocked.Increment(ref session);
                 ready = true;
@@ -309,6 +318,11 @@ namespace Astra.Bridge
                     ? "Astra: capture is switched off for this game"
                     : "Astra: capture is switched on for this game");
                 captureInbox = inbox;
+                return;
+            }
+            if ((t as string) == "size")
+            {
+                herSize = Messages.SizeOf(m, "k");
                 return;
             }
             if ((t as string) == "warn")

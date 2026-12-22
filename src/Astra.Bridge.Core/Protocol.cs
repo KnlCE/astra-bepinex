@@ -423,6 +423,11 @@ namespace Astra.Bridge
         public static string CaptureInboxOf(Dictionary<string, object> m) =>
             m != null && m.TryGetValue("inbox", out var v) && v is string s && s.Length > 0 ? s : null;
 
+        /// <summary>Her size a hello reply (<c>size</c>) or a <c>{"t":"size","k":…}</c> message names,
+        /// beside the size this game gives her; 1 when absent or no size.</summary>
+        public static float SizeOf(Dictionary<string, object> m, string key) =>
+            m != null && m.TryGetValue(key, out var v) && v is double k && k >= 0.05 && k <= 20 ? (float)k : 1f;
+
         /// <summary>
         /// <c>clip_ready</c>: a move captured from the game, written into the capture inbox the hello
         /// reply named (<see cref="HelloReply.Inbox"/>) as <paramref name="file"/> — its bare name — to
@@ -663,6 +668,10 @@ namespace Astra.Bridge
         /// switched on for the integration this game's hello named; null = do not capture.</summary>
         public string Inbox;
 
+        /// <summary>Her size in this game as the player set it in Astra, beside the size this game gives
+        /// her (1 = as the game has it, and for an engine without <c>size</c>).</summary>
+        public float Size = 1;
+
         /// <summary>The bones streamed in every slot (flag 256), in order: the ones of our
         /// <c>hello.bones</c> the engine knows; null = none, or an engine without <c>bones</c>.</summary>
         public List<string> Bones;
@@ -692,6 +701,7 @@ namespace Astra.Bridge
                 Views = Int(m, "views"),
                 Caps = m.TryGetValue("caps", out var caps) ? caps as List<string> : null,
                 Inbox = m.TryGetValue("inbox", out var inbox) && inbox is string dir && dir.Length > 0 ? dir : null,
+                Size = Messages.SizeOf(m, "size"),
                 Bones = m.TryGetValue("bones", out var bones) ? bones as List<string> : null,
                 BonesRev = Int(m, "bones_rev"),
             };

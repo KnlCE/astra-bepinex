@@ -244,6 +244,10 @@ from.
 She takes up a new player height only after it has held for a second, but report 0 whenever the
 player is not standing anyway.
 
+The player can also set her size for your game in Astra (Games, half to twice the size you gave her), and
+change it while they play. The foundation multiplies it in; whatever YOU fit to her body — a hold her hands
+reach, a hint above her head, the room she needs — must be sized by `f.HerHeight`, never by a constant.
+
 ### Where she stands: `UseBrain`
 
 A brain is an `IBrain` with one method, `Step(FrameContext f)`, called every frame. It writes
@@ -256,6 +260,7 @@ A brain is an `IBrain` with one method, `Step(FrameContext f)`, called every fra
 | `Params`, `Cues` | raw facts and cues (below) |
 | `Default` | the stock follower |
 | `Follow` | the follow settings in effect (`KeepDistance`, `FollowStart`, `TeleportDistance`, `MaxSpeed`, `RoamRadius`) |
+| `HerHeight` | how tall she stands now, in this game's units: yours times the size the player set in Astra |
 | `GroundMask` | the layers she walks on |
 | `Raycast`, `CapsuleCast`, `GroundBelow` | physics queries that skip the player's own colliders and triggers |
 | `SupportBelow(point, reach, radius, out hit)` | the ground a foot stands on: under its centre, or where that is a hole deeper than a step, the highest walkable face under a disc (a crack narrower than it is no hole); `skipMovingBodies` leaves out bodies the physics moves |
