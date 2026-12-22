@@ -31,7 +31,7 @@ using UnityEngine.Rendering;
 /// took (median, 95th percentile).
 /// <c>-astraRate N</c>: N frames a second instead of 60. <c>-astraWay file</c>: in a 2D scene, where the player
 /// and she were in every frame (time, player x and y, her x, y and size), to see that she goes evenly.
-/// <c>-astraScene flat</c> and <c>flat-deep</c> are a 2D game: <see cref="FlatScene"/>.
+/// <c>-astraScene flat</c>, <c>flat-deep</c>, <c>flat-nested</c> and <c>flat-two</c> are a 2D game: <see cref="FlatScene"/>.
 /// </para>
 /// </summary>
 public sealed class Testbed : MonoBehaviour
@@ -90,7 +90,7 @@ public sealed class Testbed : MonoBehaviour
         if (flatKind != null)
         {
             cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
-            flat = new FlatScene(cam, flatKind == "flat-deep");
+            flat = new FlatScene(cam, flatKind);
         }
         else BuildWorld();
         foreign = Array.IndexOf(args, "-astraForeignBuffer") >= 0;

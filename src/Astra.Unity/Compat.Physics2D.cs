@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using UnityEngine;
 #if IL2CPP
@@ -33,33 +34,39 @@ namespace Astra.Unity
     {
         GameObject root;
         Rigidbody2D body;
-        Collider2D shape;
-        float lookAgain;
-        float weightless;
+        /// <summary>The shapes on the player's own object, or the child's that stands for them.</summary>
+        Collider2D[] shapes;
+        /// <summary>Their whole outline and the layer it collides on, as last read.</summary>
+        Bounds whole;
+        int layer;
+        float lookAgain, weightless;
         readonly Hits hits = new Hits();
 
-        /// <summary>The ray's answers, an il2cpp array under IL2CPP (a managed one would be copied and lost).</summary>
+        /// <summary>The ray's answers, an il2cpp array under IL2CPP (a managed one would be copied and lost). Room for
+        /// the player's own shapes too, which the ray begins in.</summary>
         sealed class Hits
         {
 #if IL2CPP
-            public readonly Il2CppStructArray<RaycastHit2D> All = new Il2CppStructArray<RaycastHit2D>(4);
+            public readonly Il2CppStructArray<RaycastHit2D> All = new Il2CppStructArray<RaycastHit2D>(16);
 #else
-            public readonly RaycastHit2D[] All = new RaycastHit2D[4];
+            public readonly RaycastHit2D[] All = new RaycastHit2D[16];
 #endif
         }
 
         /// <summary>No gravity on them for this long is a view from above: they are always on the ground, s. A dash
         /// lifts gravity for a moment too.</summary>
         const float Above = 3f;
+        /// <summary>Their shapes are looked up anew this often, and this soon while there is none to use, s.</summary>
+        const float Every = 1f, Soon = 0.1f;
 
         /// <summary><paramref name="go"/>'s 2D body, or null: it has none, or a 3D one as well.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static Body2D Of(GameObject go)
         {
             if (go == null || !Compat.Exists<Collider2D>()) return null;
-            var body = Compat.Get<Rigidbody2D>(go);
-            var shape = Shape(go, body);
-            return shape != null ? new Body2D { root = go, body = body, shape = shape } : null;
+            var found = new Body2D { root = go, body = Compat.Get<Rigidbody2D>(go) };
+            found.Look();
+            return found.Outline() ? found : null;
         }
 
         /// <summary><paramref name="go"/> itself is a body of 2D physics, its shape switched on or not.</summary>
@@ -71,24 +78,39 @@ namespace Astra.Unity
         /// has empty bounds, at the world's origin.</summary>
         static bool Usable(Collider2D c) => c != null && c.isActiveAndEnabled && !c.isTrigger && c.bounds.size.y > 0;
 
-        /// <summary>The biggest shape of theirs in use now, or null.</summary>
-        static Collider2D Shape(GameObject go, Rigidbody2D body)
+        void Look()
         {
-            Collider2D shape = null;
-            float most = 0;
-            foreach (var c in go.GetComponents<Collider2D>())
+            var own = new List<Collider2D>();
+            bool any = false;
+            foreach (var c in root.GetComponents<Collider2D>())
             {
-                if (!Usable(c)) continue;
-                float size = c.bounds.size.x * c.bounds.size.y;
-                if (size <= most) continue;
-                most = size;
-                shape = c;
+                own.Add(c);
+                any |= Usable(c);
             }
             // The shape may be on a child (an animated body part); the rigidbody is what makes them a body.
-            if (shape == null && body != null)
-                foreach (var c in go.GetComponentsInChildren<Collider2D>())
-                    if (Usable(c)) { shape = c; break; }
-            return shape;
+            if (!any && body != null)
+                foreach (var c in root.GetComponentsInChildren<Collider2D>())
+                    if (Usable(c)) { own.Add(c); break; }
+            shapes = own.ToArray();
+        }
+
+        /// <summary>All their shapes in use now as one: a body is often a box with a circle for its feet, and a
+        /// crouch switches one of two off.</summary>
+        bool Outline()
+        {
+            bool any = false;
+            foreach (var c in shapes)
+            {
+                if (!Usable(c)) continue;
+                if (any) whole.Encapsulate(c.bounds);
+                else
+                {
+                    whole = c.bounds;
+                    layer = c.gameObject.layer;
+                }
+                any = true;
+            }
+            return any;
         }
 
         public override bool Alive => root != null;
@@ -98,21 +120,20 @@ namespace Astra.Unity
         {
             feet = default;
             height = 0;
-            if (!Usable(shape))
+            bool any = Outline();
+            if (Time.unscaledTime >= lookAgain)
             {
-                // Another one took over (a crouch's for a standing one's): at once. None at all: a few looks a second.
-                if (Time.unscaledTime < lookAgain) return false;
-                var other = Shape(root, body);
-                if (other == null)
-                {
-                    lookAgain = Time.unscaledTime + 0.1f;
-                    return false;
-                }
-                shape = other;
+                Look();
+                any = Outline();
+                lookAgain = Time.unscaledTime + (any ? Every : Soon);
             }
-            var b = shape.bounds;
-            feet = new Vector3(b.center.x, b.min.y, shape.transform.position.z);
-            height = b.size.y;
+            if (!any)
+            {
+                lookAgain = Mathf.Min(lookAgain, Time.unscaledTime + Soon);
+                return false;
+            }
+            feet = new Vector3(whole.center.x, whole.min.y, root.transform.position.z);
+            height = whole.size.y;
             return true;
         }
 
@@ -121,9 +142,9 @@ namespace Astra.Unity
         {
             weightless = body != null && Mathf.Abs(body.gravityScale) < 1e-3f ? weightless + dt : 0;
             if (weightless > Above) return true;
-            var b = shape.bounds;
+            var b = whole;
             var filter = new ContactFilter2D { useTriggers = false };
-            filter.SetLayerMask(Physics2D.GetLayerCollisionMask(shape.gameObject.layer));
+            filter.SetLayerMask(Physics2D.GetLayerCollisionMask(layer));
             // Down to just under their feet and no further: a landing seen early is a place in the air.
             float lift = b.size.y * 0.05f, under = b.size.y * 0.02f + 2 * Physics2D.defaultContactOffset;
             for (int i = -1; i <= 1; i++)
@@ -133,7 +154,9 @@ namespace Astra.Unity
                 for (int k = 0; k < n && k < hits.All.Length; k++)
                 {
                     var hit = hits.All[k];
-                    if (hit.normal.y > 0.5f && !hit.collider.transform.IsChildOf(shape.transform.root)) return true;
+                    // Their own shapes are no ground. The scene's topmost object may hold the level as well, or be a
+                    // platform they ride: only what hangs under the player is theirs.
+                    if (hit.normal.y > 0.5f && !hit.collider.transform.IsChildOf(root.transform)) return true;
                 }
             }
             return false;
