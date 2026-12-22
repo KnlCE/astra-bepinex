@@ -28,17 +28,20 @@ namespace Astra.Bridge
         /// <summary>Away once they have stood this long, seconds, their view within <see cref="Turned"/> degrees.</summary>
         internal const float After = 45f, Turned = 5f;
         /// <summary>Each time a stroll is due: she sits down instead, or does something of her own.</summary>
-        internal const double RestChance = 0.12, OwnChance = 0.18;
+        internal const double RestChance = 0.12, OwnChance = 0.35;
         /// <summary>By a wall she can lean on standing, she does rather than sit, this often.</summary>
         internal const double LeanChance = 0.4;
         /// <summary>From one rest's beginning to the next, seconds, at least; a rest's length. What she seldom does is
         /// what is worth seeing: more often it soon grates.</summary>
         internal const float Every = 240f, Shortest = 45f, Longest = 130f;
         /// <summary>Something of her own: not before they have been away this long, and this long from one to the next
-        /// (whether they were back meanwhile or not).</summary>
-        internal const float OwnAfter = 180f, OwnEvery = 420f;
-        /// <summary>It is a visit to their lens this often, when there is a place before it; else she warms up.</summary>
-        internal const double CameraChance = 0.4;
+        /// (whether they were back meanwhile or not). The first comes early and the next one late: a game's own
+        /// character soon takes something out or turns the view, and then there is no lens to come up to.</summary>
+        internal const float OwnAfter = 60f, OwnEvery = 600f;
+        /// <summary>It is a visit to their lens this often; else she warms up. No place before it, or no way there: she
+        /// strolls on and tries again from elsewhere, for this long, before she warms up instead.</summary>
+        internal const double CameraChance = 0.6;
+        internal const float VisitWaits = 120f;
         /// <summary>How long she stands for the warm-up, and before their lens.</summary>
         internal const float PlayFor = 20.5f, VisitFor = 12f;
         /// <summary>On open floor she lies down rather than sits, this often, where there is room for it; so far to
@@ -57,7 +60,7 @@ namespace Astra.Bridge
         /// <summary>Before a lens she stands this far from it, at her authored size; a lens tilted more than this has no
         /// place before it; and her face has to come this high over her ground to be in its picture: from bending a
         /// little to it, to as far up as her set takes her.</summary>
-        internal const float LensOff = 0.6f, LensTilt = 35f, LensLow = 1.1f, LensHigh = 2.1f;
+        internal const float LensOff = 0.4f, LensTilt = 35f, LensLow = 1.1f, LensHigh = 2.1f;
 
         /// <summary>Whether a lens <paramref name="up"/> over her ground, looking <paramref name="pitch"/> degrees up
         /// (down: negative), sees her face when she stands before it.</summary>
@@ -95,6 +98,7 @@ namespace Astra.Bridge
         }
 
         float awayFor, yaw, again, own;
+        float? visitSince; // she means to visit their lens: since they had been away this long
         bool haveYaw;
 
         /// <summary>How long they have been away.</summary>
@@ -105,6 +109,7 @@ namespace Astra.Bridge
         {
             again = Math.Max(0, again - dt);
             own = Math.Max(0, own - dt);
+            if (awayFor < After) visitSince = null;
             if (!stand || !haveYaw || Math.Abs(Off(view, yaw)) > Turned || float.IsNaN(view))
             {
                 awayFor = 0;
@@ -125,8 +130,20 @@ namespace Astra.Bridge
         /// <summary>A rest begins.</summary>
         internal void Began() => again = Every;
 
+        /// <summary>Something of her own is due: whether it is a visit to their lens, by a <paramref name="roll"/> of
+        /// 0..1. Once it is, it stays one while she finds no place there, <see cref="VisitWaits"/> long.</summary>
+        internal bool Visits(double roll)
+        {
+            if (visitSince == null && roll < CameraChance) visitSince = awayFor;
+            return visitSince != null && awayFor - visitSince.Value <= VisitWaits;
+        }
+
         /// <summary>Something of her own begins.</summary>
-        internal void BeganOwn() => own = OwnEvery;
+        internal void BeganOwn()
+        {
+            own = OwnEvery;
+            visitSince = null;
+        }
 
         static float Off(float a, float b)
         {

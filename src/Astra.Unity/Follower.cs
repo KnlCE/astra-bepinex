@@ -682,8 +682,17 @@ namespace Astra.Unity
                     away.Began();
                     return true;
                 case Pastime.Own:
+                    if (her.Carrier == null && away.Visits(rng.NextDouble()))
+                    {
+                        if (LensSpot(f, out var before) && GoSit(before, RestLaw.Camera))
+                        {
+                            away.BeganOwn();
+                            return true;
+                        }
+                        if (Verbose) Note?.Invoke("rest: no place before your lens now; later, from elsewhere");
+                        return false;
+                    }
                     away.BeganOwn();
-                    if (her.Carrier == null && rng.NextDouble() < RestLaw.CameraChance && LensSpot(f, out var before) && GoSit(before, RestLaw.Camera)) return true;
                     f.Cues.Trigger(RestLaw.Play);
                     idleLeft = RestLaw.PlayFor;
                     if (Verbose) Note?.Invoke($"rest: {RestLaw.Play} (you have been away {away.AwayFor:0} s)");
@@ -754,7 +763,7 @@ namespace Astra.Unity
             if (!RestLaw.LensFits(eye.y - at.y, pitch, f.Scale)) return false;
             // Out of your body, and no nearer it on the way than where she sets off or ends.
             float apart = new Vector3(her.x - you.x, 0, her.z - you.z).magnitude, there = new Vector3(at.x - you.x, 0, at.z - you.z).magnitude;
-            if (there < 0.4f * f.Scale || StandLaw.Nearest(her.x, her.z, at.x, at.z, you.x, you.z) < Mathf.Min(apart, there) - 0.1f) return false;
+            if (there < 0.25f * f.Scale || StandLaw.Nearest(her.x, her.z, at.x, at.z, you.x, you.z) < Mathf.Min(apart, there) - 0.1f) return false;
             var face = at + Vector3.up * (1.2f * f.Scale) - eye;
             if (f.Raycast(eye, face, face.magnitude, out _) || !WalkableTo(f, feet, her, at) || !ClearTo(f, her, at)) return false;
             spot = new WallSpot { At = at, Facing = -view };

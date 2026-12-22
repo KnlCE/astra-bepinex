@@ -72,6 +72,28 @@ public class RestLawTests
     }
 
     [Fact]
+    public void A_visit_with_no_place_before_the_lens_waits_for_one_and_not_for_ever()
+    {
+        var r = Away(RestLaw.OwnAfter + 2);
+        Assert.False(r.Visits(RestLaw.CameraChance + 0.01));
+        Assert.True(r.Visits(0));
+        // still one, whatever the next rolls say, and due at every stroll
+        for (float t = 0; t < RestLaw.VisitWaits - 5; t += 0.1f) r.Step(0.1f, true, 90);
+        Assert.Equal(Pastime.Own, r.Pick(RestLaw.RestChance + 0.01));
+        Assert.True(r.Visits(0.99));
+        for (float t = 0; t < 10; t += 0.1f) r.Step(0.1f, true, 90);
+        Assert.False(r.Visits(0.99));
+        // done, or they are back: the next one is thrown for again
+        r.BeganOwn();
+        Assert.False(r.Visits(0.99));
+        r = Away(RestLaw.OwnAfter + 2);
+        Assert.True(r.Visits(0));
+        r.Step(0.1f, false, 90);
+        r.Step(0.1f, true, 90);
+        Assert.False(r.Visits(0.99));
+    }
+
+    [Fact]
     public void An_hour_away_is_mostly_strolls()
     {
         var rng = new Random(7);
