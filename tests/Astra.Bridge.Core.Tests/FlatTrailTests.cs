@@ -125,6 +125,29 @@ namespace Astra.Bridge.Tests
         }
 
         [Fact]
+        public void She_does_not_land_on_them_but_waits_till_they_go_on()
+        {
+            var r = new Run();
+            r.Frame();
+            r.Walk(6);
+            float x0 = r.X;
+            for (int i = 1; i <= 48; i++)
+            {
+                float t = i / 48f;
+                r.X = x0 + 5 * t;
+                r.Y = 12 * t * (1 - t);
+                r.Frame(i == 48);
+            }
+            r.Stand(5);
+            Assert.False(r.Her.Moving);
+            Assert.True(r.X - r.Her.X > 0.5f, $"she stands {r.X - r.Her.X:0.00} from them");
+            Assert.True(Math.Abs(r.Her.Y) < 0.01f);
+            r.Walk(r.X + 4);
+            r.Stand(3);
+            Assert.True(r.Her.X > x0 + 4.9f, $"she stayed at {r.Her.X:0.00}");
+        }
+
+        [Fact]
         public void A_jump_on_the_spot_is_not_copied()
         {
             var r = new Run();

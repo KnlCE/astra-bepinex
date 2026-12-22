@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System;
+using System.Runtime.CompilerServices;
 using Astra.Bridge;
 using UnityEngine;
 
@@ -161,7 +162,7 @@ namespace Astra.Unity
         {
             if (beside != null && Time.unscaledTime < nextLook) return;
             nextLook = Time.unscaledTime + 1f;
-            var found = Largest(player);
+            var found = Body(player);
             if (found == null)
             {
                 if (beside == null) host.layer = ShadowCaster.LayerSeenBy(cam);
@@ -176,21 +177,33 @@ namespace Astra.Unity
             beside = found;
         }
 
-        static Renderer Largest(GameObject player)
+        /// <summary>What draws the player themselves: their own object's picture, else the largest of its parts. A
+        /// part many times their size is a curtain or a glow a game hangs on them, on a layer of its own.</summary>
+        internal static Renderer Body(GameObject player)
         {
             if (player == null) return null;
+            var own = Compat.Get<Renderer>(player);
+            if (own != null && own.enabled && own.bounds.size.y > 0) return own;
+            float limit = float.MaxValue;
+            if (Compat.Exists<Collider2D>()) limit = PartLimit(player);
             Renderer found = null;
             float most = 0;
             foreach (var r in player.GetComponentsInChildren<Renderer>())
             {
                 if (r == null || !r.enabled) continue;
-                // The player's own sprite before the effects hung on them.
-                float size = r.bounds.size.x * r.bounds.size.y * (r.gameObject == player ? 100 : 1);
-                if (size <= most) continue;
+                float size = r.bounds.size.x * r.bounds.size.y;
+                if (size <= most || Mathf.Max(r.bounds.size.x, r.bounds.size.y) > limit) continue;
                 most = size;
                 found = r;
             }
             return found;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static float PartLimit(GameObject player)
+        {
+            var body = Compat.Get<Collider2D>(player);
+            return body != null ? 4 * Mathf.Max(body.bounds.size.x, body.bounds.size.y) : float.MaxValue;
         }
 
         void Ensure()

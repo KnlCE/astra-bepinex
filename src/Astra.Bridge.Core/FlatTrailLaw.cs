@@ -9,8 +9,8 @@ namespace Astra.Bridge
     /// Nothing of the level is asked: where they passed, she can. The way is kept as steps, each with the time it
     /// took them, and she plays them at their own pace, so a jump of hers is the arc theirs was.
     /// <list type="bullet">
-    /// <item>She stops only where they stood, and starts a jump only once they have landed from it: she never
-    /// hangs in the air waiting.</item>
+    /// <item>She stops only where they stood, and starts a jump only once they have landed from it and gone on: she
+    /// never hangs in the air waiting, nor lands on them.</item>
     /// <item>Where they come back over their own way it is wound up, so she neither walks a detour they have
     /// undone nor copies a jump on the spot.</item>
     /// <item>A jump of theirs no legs make (a door, a load, a teleport) starts the way over, and she is put
@@ -141,6 +141,7 @@ namespace Astra.Bridge
             lastZ = z;
             since += dt;
             still = moved > 0.02f * size * Math.Min(1, dt * 60) ? 0 : still + dt;
+            if (!grounded && aloft <= 0) TookOff(Settled * size);
             if (!grounded) landing = Settles;
             else landing = down > Settled * size ? landing - dt : 0;
             aloft = grounded ? 0 : aloft + dt;
@@ -153,6 +154,21 @@ namespace Astra.Bridge
             if (way < Every * size && !(rest && !last.Rest)) return;
             steps.Add(new Step { X = x, Y = y, Z = z, Way = way, Took = Math.Min(since, Slowest), Rest = rest });
             since = 0;
+        }
+
+        /// <summary>They have left the ground: the last steps up, called standing by a game a moment longer, were in the
+        /// air already.</summary>
+        void TookOff(float little)
+        {
+            float took = 0;
+            for (int i = steps.Count - 1; i > at + 1 && took < Settles; i--)
+            {
+                var s = steps[i];
+                if (!s.Rest || s.Y - steps[i - 1].Y <= little) return;
+                took += s.Took;
+                s.Rest = false;
+                steps[i] = s;
+            }
         }
 
         /// <summary>They are back where they stood before, ahead of her: the way since is dropped.</summary>
@@ -179,7 +195,7 @@ namespace Astra.Bridge
             float time = dt * pace;
             while (Moving && time > 0)
             {
-                if (into <= 0 && steps[at].Rest && (Left <= keep || !Lands())) Moving = false;
+                if (into <= 0 && steps[at].Rest && (Left <= keep || !Lands(keep))) Moving = false;
                 if (!Moving || at + 1 >= steps.Count) break;
                 float need = steps[at + 1].Took - into;
                 if (time < need)
@@ -214,12 +230,13 @@ namespace Astra.Bridge
             }
         }
 
-        /// <summary>From where she stands, the next steps lead to a place to stand; or they have been off the ground
-        /// too long to wait for one.</summary>
-        bool Lands()
+        /// <summary>From where she stands, the next steps lead to a place to stand, and a jump to one they have left
+        /// free: she would land on them. Or they have been off the ground too long to wait for one.</summary>
+        bool Lands(float keep)
         {
             for (int i = at + 1; i < steps.Count; i++)
-                if (steps[i].Rest) return true;
+                if (steps[i].Rest)
+                    return i == at + 1 || Apart(steps[i].X, steps[i].Y, steps[i].Z, lastX, lastY, lastZ) >= keep;
             return aloft > Flies;
         }
 

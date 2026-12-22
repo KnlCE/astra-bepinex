@@ -62,13 +62,24 @@ namespace Astra.Unity
         Action<string> warnOf;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        void LookFlat() => flat = Body2D.Of(player);
+        void LookFlat()
+        {
+            flat = Body2D.Of(player);
+            drawn = 0;
+        }
+
+        /// <summary>Their height as drawn, the most seen standing: a shape is often much lower than the picture (horns,
+        /// a hat), and she is sized to what is seen. Up to twice the shape: more is an effect.</summary>
+        float drawn;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         PlayerInfo FlatInfo()
         {
             flat.Read(out var feet, out float height);
-            return new PlayerInfo { Feet = feet, Root = player, Grounded = flat.Grounded(Time.deltaTime), Height = height };
+            bool grounded = flat.Grounded(Time.deltaTime);
+            var picture = grounded ? WorldCard.Body(player) : null;
+            if (picture != null) drawn = Mathf.Max(drawn, Mathf.Min(picture.bounds.max.y - feet.y, 2 * height));
+            return new PlayerInfo { Feet = feet, Root = player, Grounded = grounded, Height = Mathf.Max(height, drawn) };
         }
 
         PlayerInfo? picked;
