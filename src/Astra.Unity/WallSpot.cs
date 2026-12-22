@@ -79,6 +79,24 @@ namespace Astra.Unity
                 && !f.CapsuleCast(low, high, Limb * scale, -across, 0.25f * scale, out _);
         }
 
+        /// <summary>Room to lie at <paramref name="at"/> (her feet), as she lies: across the way she faced, on her back.</summary>
+        internal static bool RoomToLie(FrameContext f, Footing feet, Vector3 at, Vector3 facing, float scale)
+        {
+            if (!Room(f, feet, at, facing, scale)) return false;
+            var across = new Vector3(facing.z, 0, -facing.x);
+            var middle = at + Vector3.up * (0.3f * scale);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int far = 1; far <= 2; far++)
+                {
+                    var on = at + across * (side * far * 0.5f * RestLaw.LieRoom * scale) + Vector3.up * (0.6f * scale);
+                    if (!f.SupportBelow(on, 1.2f * scale, feet.Radius, out var ground) || Mathf.Abs(ground.point.y - at.y) > 0.06f * scale) return false;
+                }
+                if (f.CapsuleCast(middle, middle + facing * (0.2f * scale), 0.15f * scale, across * side, RestLaw.LieRoom * scale, out _)) return false;
+            }
+            return true;
+        }
+
         /// <summary>The wall runs straight across her back at <paramref name="height"/>.</summary>
         static bool Flat(FrameContext f, Vector3 foot, Vector3 n, float height, float scale)
         {

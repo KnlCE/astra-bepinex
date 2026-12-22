@@ -271,6 +271,10 @@ namespace Astra.Unity
                 Rest(f, runsOff || flat > (goingAway ? s.FollowStart : leash), runsOff, dt);
                 return;
             }
+            // On her way to your lens (RestLaw.Camera), the one time she comes into your personal space of her own
+            // will: you are not there. You are back: she leaves it.
+            if (mode == Mode.Roam && wall.HasValue && restToken == RestLaw.Camera && away.AwayFor < RestLaw.After) BeginIdle(lookAround: false);
+            bool visiting = mode == Mode.Roam && wall.HasValue && restToken == RestLaw.Camera;
             if (mode != Mode.Follow && (runsOff || flat > (goingAway ? s.FollowStart : leash))) StartFollow(s, "you went off");
             // Standing near you only through a wall (the way round past where she would set off): she comes
             // round, rather than wait there until you walk off (R.E.P.O.).
@@ -311,7 +315,7 @@ namespace Astra.Unity
             var towardYou = flatToPlayer / Mathf.Max(flat, 1e-3f);
             float personal = mode == Mode.Follow && paths.Bent ? Mathf.Max(flat, paths.Remaining(her.Position)) : flat;
             float closer = Vector3.Dot(want, towardYou);
-            if (personal < s.KeepDistance && closer > 0) want -= towardYou * closer;
+            if (personal < s.KeepDistance && closer > 0 && !visiting) want -= towardYou * closer;
 
             // Standing with nowhere to go, her heading is the way she faces: she sets off from there,
             // turning on the spot first (taken again every frame she meant to go, a stroll behind her
@@ -362,7 +366,7 @@ namespace Astra.Unity
             // ...and no step of hers takes her nearer you in it (her gait may still be turning away) — a halt at
             // speed may carry her a little in (GaitLaw.SpaceGive), never further: there it is taken off.
             float nearer = Vector3.Dot(new Vector3(moved.x, 0, moved.z), towardYou);
-            if (personal < s.KeepDistance - GaitLaw.SpaceGive && nearer > 0)
+            if (personal < s.KeepDistance - GaitLaw.SpaceGive && nearer > 0 && !visiting)
             {
                 moved -= towardYou * nearer;
                 gait.Speed = new Vector3(moved.x, 0, moved.z).magnitude / dt;
@@ -665,7 +669,9 @@ namespace Astra.Unity
                         bool Reach(Vector3 at) => WalkableTo(f, feet, her.Position, at) && ClearTo(f, her.Position, at);
                         bool ByWall() => WallSpot.Find(f, feet, her.Position, you, f.Scale, s.KeepDistance, RestLaw.Far, Range(0, 360f), rng.NextDouble(), Reach, out var spot)
                             && GoSit(spot, spot.Tall && rng.NextDouble() < RestLaw.LeanChance ? RestLaw.Lean : RestLaw.Wall);
-                        bool OnFloor() => FloorSpot(f, you, Reach, out var spot) && GoSit(spot, RestLaw.Floor);
+                        bool lies = rng.NextDouble() < RestLaw.LieChance;
+                        bool OnFloor() => (lies && FloorSpot(f, you, Reach, true, out var spot) && GoSit(spot, RestLaw.Lie))
+                            || (FloorSpot(f, you, Reach, false, out spot) && GoSit(spot, RestLaw.Floor));
                         bool found = rng.NextDouble() < RestLaw.WallChance ? ByWall() || OnFloor() : OnFloor() || ByWall();
                         if (!found)
                         {
@@ -675,9 +681,12 @@ namespace Astra.Unity
                     }
                     away.Began();
                     return true;
-                case Pastime.Play:
+                case Pastime.Own:
+                    away.BeganOwn();
+                    if (her.Carrier == null && rng.NextDouble() < RestLaw.CameraChance && LensSpot(f, out var before) && GoSit(before, RestLaw.Camera)) return true;
                     f.Cues.Trigger(RestLaw.Play);
                     idleLeft = RestLaw.PlayFor;
+                    if (Verbose) Note?.Invoke($"rest: {RestLaw.Play} (you have been away {away.AwayFor:0} s)");
                     return true;
                 default:
                     return false;
@@ -699,8 +708,8 @@ namespace Astra.Unity
         }
 
         /// <summary>Open floor to sit on, half turned to you, whichever way there is room for her legs: where she
-        /// stands, else a spot near you she walks to.</summary>
-        bool FloorSpot(FrameContext f, Vector3 you, System.Func<Vector3, bool> reach, out WallSpot spot)
+        /// stands, else a spot near you she walks to; <paramref name="lying"/>: room to lie there.</summary>
+        bool FloorSpot(FrameContext f, Vector3 you, System.Func<Vector3, bool> reach, bool lying, out WallSpot spot)
         {
             var her = f.Her.Position;
             var s = f.Follow;
@@ -719,12 +728,37 @@ namespace Astra.Unity
                 foreach (float more in SitTurns)
                 {
                     var facing = Quaternion.AngleAxis(turn * more, Vector3.up) * toYou;
-                    if (!WallSpot.Room(f, feet, at, facing, f.Scale)) continue;
+                    if (!(lying ? WallSpot.RoomToLie(f, feet, at, facing, f.Scale) : WallSpot.Room(f, feet, at, facing, f.Scale))) continue;
                     spot = new WallSpot { At = at, Facing = facing };
                     return true;
                 }
             }
             return false;
+        }
+
+        /// <summary>The place before your lens, facing it, when there is one: her ground there, her face in the picture
+        /// (<see cref="RestLaw.LensFits"/>), nothing between, and a straight way there that does not go through you.</summary>
+        bool LensSpot(FrameContext f, out WallSpot spot)
+        {
+            spot = default;
+            var lens = f.Camera.transform;
+            var view = Horizontal(lens.forward);
+            if (view == Vector3.zero) return false;
+            var her = f.Her.Position;
+            var you = f.Player.Value.Feet;
+            var eye = lens.position;
+            var at = eye + view * (RestLaw.LensOff * f.Scale);
+            if (!f.SupportBelow(new Vector3(at.x, her.y + 0.6f, at.z), 1.2f, feet.Radius, out var ground)) return false;
+            at.y = ground.point.y;
+            float pitch = Mathf.Asin(Mathf.Clamp(lens.forward.normalized.y, -1, 1)) * Mathf.Rad2Deg;
+            if (!RestLaw.LensFits(eye.y - at.y, pitch, f.Scale)) return false;
+            // Out of your body, and no nearer it on the way than where she sets off or ends.
+            float apart = new Vector3(her.x - you.x, 0, her.z - you.z).magnitude, there = new Vector3(at.x - you.x, 0, at.z - you.z).magnitude;
+            if (there < 0.4f * f.Scale || StandLaw.Nearest(her.x, her.z, at.x, at.z, you.x, you.z) < Mathf.Min(apart, there) - 0.1f) return false;
+            var face = at + Vector3.up * (1.2f * f.Scale) - eye;
+            if (f.Raycast(eye, face, face.magnitude, out _) || !WalkableTo(f, feet, her, at) || !ClearTo(f, her, at)) return false;
+            spot = new WallSpot { At = at, Facing = -view };
+            return true;
         }
 
         const int FloorLooks = 16;
@@ -743,7 +777,8 @@ namespace Astra.Unity
             mode = Mode.Rest;
             rest = RestPhase.Down;
             restStill = 0;
-            restLeft = Range(RestLaw.Shortest, RestLaw.Longest);
+            restToken = token;
+            restLeft = token == RestLaw.Camera ? RestLaw.VisitFor : Range(RestLaw.Shortest, RestLaw.Longest);
             restCues = f.Cues;
             f.Cues.Trigger(token);
             if (Verbose) Note?.Invoke($"rest: {token} for {restLeft:0} s (you have been away {away.AwayFor:0} s)");
@@ -764,6 +799,9 @@ namespace Astra.Unity
             var at = her.Position;
             gait.Stop();
             restLeft -= dt;
+            // (at your lens she is in your way as soon as you are back)
+            bool atLens = restToken == RestLaw.Camera;
+            leave |= atLens && away.AwayFor < RestLaw.After;
             if (rest == RestPhase.Back)
             {
                 var to = wall.Value;
@@ -780,10 +818,14 @@ namespace Astra.Unity
                 {
                     GetUp();
                     rest = RestPhase.Up;
-                    restLeft = atOnce ? 0 : RestLaw.GetUp;
+                    restLeft = atOnce ? 0 : RestLaw.EndOf(restToken);
                 }
             }
-            else if (atOnce || restLeft <= 0) BeginIdle(lookAround: true);
+            else if (atOnce || restLeft <= 0)
+            {
+                BeginIdle(lookAround: true);
+                if (atLens) idleLeft = 0.3f; // a stroll, out of your face
+            }
             vel = (at - her.Position) / dt;
             her.Position = at;
             feet.Step(f, at);

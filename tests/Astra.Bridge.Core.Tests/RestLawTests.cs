@@ -23,9 +23,10 @@ public class RestLawTests
         for (double roll = 0; roll < 1; roll += 0.05) Assert.Equal(Pastime.Stroll, r.Pick(roll));
         r = Away(RestLaw.After + 2);
         Assert.Equal(Pastime.Rest, r.Pick(0));
-        Assert.Equal(Pastime.Play, r.Pick(RestLaw.RestChance + 0.01));
-        Assert.Equal(Pastime.Stroll, r.Pick(RestLaw.RestChance + RestLaw.PlayChance + 0.01));
-        Assert.True(RestLaw.RestChance + RestLaw.PlayChance < 0.5, "most of the time she strolls");
+        Assert.Equal(Pastime.Stroll, r.Pick(RestLaw.RestChance + 0.01));
+        r = Away(RestLaw.OwnAfter + 2);
+        Assert.Equal(Pastime.Own, r.Pick(RestLaw.RestChance + 0.01));
+        Assert.Equal(Pastime.Stroll, r.Pick(RestLaw.RestChance + RestLaw.OwnChance + 0.01));
     }
 
     [Fact]
@@ -54,10 +55,55 @@ public class RestLawTests
         r.Began();
         r.Step(0.1f, true, 90);
         Assert.Equal(Pastime.Stroll, r.Pick(0));
-        Assert.Equal(Pastime.Play, r.Pick(RestLaw.RestChance + 0.01));
         for (float t = 0; t < RestLaw.Every; t += 0.1f) r.Step(0.1f, true, 90);
         Assert.Equal(Pastime.Rest, r.Pick(0));
     }
+
+    [Fact]
+    public void Something_of_her_own_is_rare_even_when_they_come_and_go()
+    {
+        var r = Away(RestLaw.OwnAfter + 2);
+        r.BeganOwn();
+        r.Step(0.1f, false, 90); // back for a moment
+        for (float t = 0; t < RestLaw.OwnAfter + 2; t += 0.1f) r.Step(0.1f, true, 90);
+        Assert.Equal(Pastime.Stroll, r.Pick(RestLaw.RestChance + 0.01));
+        for (float t = 0; t < RestLaw.OwnEvery - RestLaw.OwnAfter; t += 0.1f) r.Step(0.1f, true, 90);
+        Assert.Equal(Pastime.Own, r.Pick(RestLaw.RestChance + 0.01));
+    }
+
+    [Fact]
+    public void An_hour_away_is_mostly_strolls()
+    {
+        var rng = new Random(7);
+        int rests = 0, own = 0;
+        const int Hours = 40;
+        for (int h = 0; h < Hours; h++)
+        {
+            var r = new RestLaw();
+            // a stroll is due about every 12 s
+            for (int i = 0; i < 300; i++)
+            {
+                for (int j = 0; j < 12; j++) r.Step(1f, true, 90);
+                var p = r.Pick(rng.NextDouble());
+                if (p == Pastime.Rest) { rests++; r.Began(); }
+                if (p == Pastime.Own) { own++; r.BeganOwn(); }
+            }
+        }
+        Assert.InRange(rests / (double)Hours, 5, 13);
+        Assert.InRange(own / (double)Hours, 3, 8);
+    }
+
+    [Theory]
+    [InlineData(1.62f, 0f, 1f, true)]    // a player's eyes, level
+    [InlineData(1.62f, -30f, 1f, true)]  // looking down a little
+    [InlineData(1.62f, -50f, 1f, false)] // at the floor
+    [InlineData(1.62f, 40f, 1f, false)]  // at the ceiling
+    [InlineData(0.6f, 0f, 1f, false)]    // crouched
+    [InlineData(3.0f, -20f, 1f, false)]  // a camera high up behind them
+    [InlineData(2.6f, -5f, 1.7f, true)]  // she and they are bigger
+    [InlineData(1.62f, float.NaN, 1f, false)]
+    public void Only_a_lens_her_face_gets_to_is_one_to_visit(float up, float pitch, float scale, bool fits) =>
+        Assert.Equal(fits, RestLaw.LensFits(up, pitch, scale));
 
     [Fact]
     public void Any_fit_place_may_be_taken_a_near_one_more_often()

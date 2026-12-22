@@ -9,8 +9,8 @@ namespace Astra.Bridge
         Stroll,
         /// <summary>She sits down: by a wall or on open floor near them, where there is room.</summary>
         Rest,
-        /// <summary>Something of her own where she stands.</summary>
-        Play,
+        /// <summary>Something of her own: she comes up to the player's lens, or warms up where she stands.</summary>
+        Own,
     }
 
     /// <summary>
@@ -22,23 +22,51 @@ namespace Astra.Bridge
     internal sealed class RestLaw
     {
         internal const string Cap = "rest";
-        internal const string Floor = "rest_floor", Wall = "rest_wall", Lean = "rest_lean", Play = "rest_play", End = "rest_end";
+        internal const string Floor = "rest_floor", Lie = "rest_lie", Wall = "rest_wall", Lean = "rest_lean",
+            Camera = "rest_camera", Play = "rest_play", End = "rest_end";
 
         /// <summary>Away once they have stood this long, seconds, their view within <see cref="Turned"/> degrees.</summary>
         internal const float After = 45f, Turned = 5f;
         /// <summary>Each time a stroll is due: she sits down instead, or does something of her own.</summary>
-        internal const double RestChance = 0.12, PlayChance = 0.18;
+        internal const double RestChance = 0.12, OwnChance = 0.18;
         /// <summary>By a wall she can lean on standing, she does rather than sit, this often.</summary>
         internal const double LeanChance = 0.4;
-        /// <summary>Seconds between two rests at least; a rest's length.</summary>
-        internal const float Every = 45f, Shortest = 45f, Longest = 130f;
-        /// <summary>How long she stands for something of her own (the longest, a song).</summary>
-        internal const float PlayFor = 20f;
+        /// <summary>From one rest's beginning to the next, seconds, at least; a rest's length. What she seldom does is
+        /// what is worth seeing: more often it soon grates.</summary>
+        internal const float Every = 240f, Shortest = 45f, Longest = 130f;
+        /// <summary>Something of her own: not before they have been away this long, and this long from one to the next
+        /// (whether they were back meanwhile or not).</summary>
+        internal const float OwnAfter = 180f, OwnEvery = 420f;
+        /// <summary>It is a visit to their lens this often, when there is a place before it; else she warms up.</summary>
+        internal const double CameraChance = 0.4;
+        /// <summary>How long she stands for the warm-up, and before their lens.</summary>
+        internal const float PlayFor = 20.5f, VisitFor = 12f;
+        /// <summary>On open floor she lies down rather than sits, this often, where there is room for it; so far to
+        /// each side of her feet it takes, at her authored size.</summary>
+        internal const double LieChance = 0.15;
+        internal const float LieRoom = 0.75f;
         /// <summary>She has stood this long before she sits: told so while she still walks up to her spot, her set
         /// would not take it (its rests begin from standing).</summary>
         internal const float Still = 0.5f;
         /// <summary>She gets up this long before she walks (they run off: at once).</summary>
-        internal const float GetUp = 2.2f;
+        internal const float GetUp = 2.2f, GetUpLying = 3.7f, LeaveLens = 0.6f;
+
+        /// <summary>How long <paramref name="token"/>'s end takes her, before she walks.</summary>
+        internal static float EndOf(string token) => token == Lie ? GetUpLying : token == Camera ? LeaveLens : GetUp;
+
+        /// <summary>Before a lens she stands this far from it, at her authored size; a lens tilted more than this has no
+        /// place before it; and her face has to come this high over her ground to be in its picture: from bending a
+        /// little to it, to as far up as her set takes her.</summary>
+        internal const float LensOff = 0.6f, LensTilt = 35f, LensLow = 1.1f, LensHigh = 2.1f;
+
+        /// <summary>Whether a lens <paramref name="up"/> over her ground, looking <paramref name="pitch"/> degrees up
+        /// (down: negative), sees her face when she stands before it.</summary>
+        internal static bool LensFits(float up, float pitch, float scale)
+        {
+            if (!(Math.Abs(pitch) <= LensTilt)) return false;
+            double at = up + Math.Tan(pitch * Math.PI / 180) * LensOff * scale;
+            return at >= LensLow * scale && at <= LensHigh * scale;
+        }
         /// <summary>From a wall, her feet: her set's wall poses have her back this far behind them, units at her
         /// authored size.</summary>
         internal const float WallBack = 0.36f;
@@ -66,7 +94,7 @@ namespace Astra.Bridge
             return distances.Count - 1;
         }
 
-        float awayFor, yaw, again;
+        float awayFor, yaw, again, own;
         bool haveYaw;
 
         /// <summary>How long they have been away.</summary>
@@ -76,6 +104,7 @@ namespace Astra.Bridge
         internal void Step(float dt, bool stand, float view)
         {
             again = Math.Max(0, again - dt);
+            own = Math.Max(0, own - dt);
             if (!stand || !haveYaw || Math.Abs(Off(view, yaw)) > Turned || float.IsNaN(view))
             {
                 awayFor = 0;
@@ -90,11 +119,14 @@ namespace Astra.Bridge
         {
             if (awayFor < After) return Pastime.Stroll;
             if (roll < RestChance) return again > 0 ? Pastime.Stroll : Pastime.Rest;
-            return roll < RestChance + PlayChance ? Pastime.Play : Pastime.Stroll;
+            return roll < RestChance + OwnChance && awayFor >= OwnAfter && own <= 0 ? Pastime.Own : Pastime.Stroll;
         }
 
         /// <summary>A rest begins.</summary>
         internal void Began() => again = Every;
+
+        /// <summary>Something of her own begins.</summary>
+        internal void BeganOwn() => own = OwnEvery;
 
         static float Off(float a, float b)
         {
