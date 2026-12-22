@@ -28,9 +28,9 @@ games (BepInEx 6), built from one code base.
   the nearest object tagged `Player` (else the camera) through the game's own colliders, lit by
   its sun. A **game integration** only REFINES who the player really is, the camera, her size and
   raw facts for her animation set — see below.
-- **2D games** (new, run on the testbed only so far): where the player has a body of Unity's 2D physics she is one of
+- **2D games** (new; played in Hollow Knight so far): where the player has a body of Unity's 2D physics she is one of
   the game's own sprites, beside the player's: its foreground and interface cover her. She goes the way the player went,
-  jumps included, and is sized to them. The player is the object tagged `Player` (or `PlayerObject` in the config).
+  jumps included, and is as tall as they are whatever character she wears (at most half the picture's height). The player is the object tagged `Player` (or `PlayerObject` in the config).
 - macOS is not supported.
 
 ## How it works

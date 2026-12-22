@@ -49,6 +49,18 @@ namespace Astra.Bridge.Tests
         }
 
         [Fact]
+        public void She_is_as_tall_as_the_player_but_no_giant()
+        {
+            float view = FlatLook.View(true, 7.3f, 60, 38);                 // an orthographic camera: the fov says nothing
+            Assert.Equal(14.6f, view, 3);
+            Assert.Equal(14.6f, FlatLook.View(false, 5, 2 * (float)(System.Math.Atan(7.3 / 38) * 180 / System.Math.PI), 38), 3);
+            Assert.Equal(2.02f, FlatLook.Beside(2.02f, view));              // a knight a seventh of the picture tall
+            Assert.Equal(0.3f, FlatLook.Beside(0.3f, view));                // a tiny hero: she is tiny too
+            Assert.Equal(7.3f, FlatLook.Beside(12, view), 3);               // a giant
+            Assert.Equal(12, FlatLook.Beside(12, FlatLook.View(false, 5, 60, -3)));     // behind the camera: unknown
+        }
+
+        [Fact]
         public void The_height_is_read_only_while_they_stand_and_not_at_a_take_off_or_a_landing()
         {
             const float dt = 1 / 60f;

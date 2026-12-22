@@ -78,6 +78,8 @@ namespace Astra.Unity
         // Her size from the player's height (MatchPlayerHeight): the size in force, a new one waiting
         // to prove itself steady, and since when.
         float matched = -1, pending, pendingSince;
+        /// <summary>A 2D game: the most height its camera has shown where the player is.</summary>
+        float view;
         float lastSent; // when the last message went to the engine (unscaled time)
         Camera depthHeld; // the main camera whose URP depth texture is held for her (DepthRequests)
         static readonly string KeepAlive = Messages.Param(new ParamSet()); // an empty set: changes nothing
@@ -493,9 +495,20 @@ namespace Astra.Unity
             }
             float height = frame.Player?.Height ?? 0;
             if (byPicture != sizedToPicture) matched = -1;
+            if (matched < 0) view = 0;
             sizedToPicture = byPicture;
             if (height > 0 && !float.IsInfinity(height) && !(byPicture && card.Tall <= 0))
             {
+                if (byPicture)
+                {
+                    if (main != null && frame.Player?.Root != null)
+                    {
+                        var eye = main.transform;
+                        view = Mathf.Max(view, FlatLook.View(main.orthographic, main.orthographicSize, main.fieldOfView,
+                            Vector3.Dot(frame.Player.Root.position - eye.position, eye.forward)));
+                    }
+                    height = FlatLook.Beside(height, view);
+                }
                 float share = byPicture ? match.Value * settings.Scale.Value / card.Tall : match.Value;
                 float wanted = Mathf.Clamp(height * share / HerHeight, 0.05f, 20f);
                 if (matched < 0)

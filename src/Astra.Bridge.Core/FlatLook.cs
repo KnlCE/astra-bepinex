@@ -39,6 +39,18 @@ namespace Astra.Bridge
         internal static float Tall(float seen, float picture, float shape) =>
             Math.Max(shape, Math.Max(seen, Math.Min(picture, Tallest * shape)));
 
+        /// <summary>The most of the picture's height she takes beside a giant of a hero.</summary>
+        internal const float Most = 0.5f;
+
+        /// <summary>As tall as the player, up to <see cref="Most"/> of what the camera shows: a 2D game's units are any
+        /// size, so only the picture says who is a giant. <paramref name="view"/>: the height the camera shows where
+        /// the player is, the most of it seen (a camera closing in must not shrink her); 0 for unknown.</summary>
+        internal static float Beside(float player, float view) => view > 0 ? Math.Min(player, Most * view) : player;
+
+        /// <summary>How much height a camera shows at <paramref name="away"/> before it.</summary>
+        internal static float View(bool flatLens, float halfHeight, float fovY, float away) =>
+            flatLens ? 2 * halfHeight : away > 0 ? 2 * away * (float)Math.Tan(fovY * Math.PI / 360) : 0;
+
         /// <summary>
         /// How tall her character is drawn, as a share of the height the lens is laid for: a chibi about half. Read
         /// off her pictures, for in a 2D game she is as tall as the player whatever she wears: its hero may be a
