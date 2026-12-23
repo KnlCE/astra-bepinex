@@ -488,7 +488,7 @@ public class GameLinkTests : IDisposable
     }
 
     [Fact]
-    public async Task StopWork_fires_when_the_connection_drops_or_is_closed()
+    public async Task StopWork_fires_once_when_the_connection_drops()
     {
         var l = Link();
         var stops = new List<string>();
@@ -501,16 +501,20 @@ public class GameLinkTests : IDisposable
         Assert.Equal(new[] { "dropped" }, stops);
         l.Detach();
         Assert.Single(stops);
+    }
 
-        var l2 = Link();
-        var stops2 = new List<string>();
-        l2.StopWork += why => stops2.Add(why);
-        File.Delete(Path.Combine(dir, LinkFile.FileName));
-        l2.Attach(Client());
-        await Session(l2, LinkClientTests.Welcome("r2", acts: true));
-        l2.Pump();
-        l2.Detach();
-        Assert.Equal(new[] { "closed" }, stops2);
+    /// <summary>With an engine of its own: a dropped client connects again, and the next one's session went to it now and then.</summary>
+    [Fact]
+    public async Task StopWork_fires_when_the_connection_is_closed()
+    {
+        var l = Link();
+        var stops = new List<string>();
+        l.StopWork += why => stops.Add(why);
+        l.Attach(Client());
+        await Session(l, LinkClientTests.Welcome("r1", acts: true));
+        l.Pump();
+        l.Detach();
+        Assert.Equal(new[] { "closed" }, stops);
     }
 
     [Fact]

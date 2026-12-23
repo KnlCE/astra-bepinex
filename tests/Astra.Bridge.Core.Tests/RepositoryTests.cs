@@ -94,7 +94,7 @@ public class RepositoryTests
         string pinned = Regex.Match(Read("templates/astra-integration/AstraIntegration.csproj"), "<AstraVersion>([^<]+)</AstraVersion>").Groups[1].Value;
         Assert.Matches(@"^\d+\.\d+\.\d+$", pinned);
         Assert.Contains($"range = \">={pinned}, <1\"", Read("templates/astra-integration/astra-item.toml"));
-        var table = Regex.Matches(Read("templates/astra-integration/tools/fetch.sh"), @"(?m)^  ([0-9.]+)\) SDK_SHA256=[0-9a-f]{64}; RUNNER_SHA256=[0-9a-f]{64} ;;$");
+        var table = Regex.Matches(Read("templates/astra-integration/tools/fetch.sh"), @"(?m)^  ([0-9.]+)\) SDK_SHA256=[0-9a-f]{64}; RUNNER_SHA256=[0-9a-f]{64} ;;\r?$");
         Assert.Equal(2, table.Count); // one per runtime
         Assert.All(table, m => Assert.Equal(pinned, m.Groups[1].Value));
     }
