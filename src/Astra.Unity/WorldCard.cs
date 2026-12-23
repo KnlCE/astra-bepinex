@@ -215,6 +215,7 @@ namespace Astra.Unity
         void Ensure()
         {
             if (host != null) return;
+            Dispose(); // the game destroyed it: what is left of it goes too, and nothing shows before the next picture
             var shader = Shader.Find("Sprites/Default");
             if (shader == null) throw new NotSupportedException("this game has no 'Sprites/Default' shader");
             host = new GameObject("Astra") { hideFlags = HideFlags.HideAndDontSave };
@@ -256,7 +257,10 @@ namespace Astra.Unity
             if (texture != null) UnityEngine.Object.Destroy(texture);
             host = null;
             renderer = null;
+            mesh = null;
+            material = null;
             texture = null;
+            beside = null; // a new card takes the player's layer and order at once
             have = false;
         }
     }

@@ -192,9 +192,16 @@ namespace Astra.Bridge
         /// <param name="unixMs">Wall-clock ms, for the file's expiry; null = the system clock.</param>
         /// <param name="env">Reads an environment variable; null = the process's own.</param>
         public static LinkClient TryCreate(string profileDir, string integration, string client, out string why,
+            Timings timings = null, Func<double> clock = null, Func<long> unixMs = null, Func<string, string> env = null) =>
+            TryCreate(profileDir, integration, client, out why, out _, timings, clock, unixMs, env);
+
+        /// <summary>The same, and whether the file is there and could not be read (<paramref name="unreadable"/>:
+        /// someone held it that moment): worth another try in a while.</summary>
+        internal static LinkClient TryCreate(string profileDir, string integration, string client, out string why, out bool unreadable,
             Timings timings = null, Func<double> clock = null, Func<long> unixMs = null, Func<string, string> env = null)
         {
             why = null;
+            unreadable = false;
             try
             {
                 string path = LinkFile.Locate(profileDir, env);
@@ -205,8 +212,9 @@ namespace Astra.Bridge
                     return null;
                 }
                 long now = (unixMs ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))();
-                var f = LinkFile.Read(path, integration, now, out why);
-                return f == null ? null : new LinkClient(f, profileDir, integration, client, timings, clock, unixMs, env);
+                string stamp = Stamp(path);
+                var f = LinkFile.Read(path, integration, now, out why, out unreadable);
+                return f == null ? null : new LinkClient(f, profileDir, integration, client, timings, clock, unixMs, env) { fileStamp = stamp };
             }
             catch (Exception e)
             {
@@ -627,7 +635,9 @@ namespace Astra.Bridge
                         // name a new port. Never on every retry: each read opens and closes it at once
                         // (LinkFile.Read), and on a file system without POSIX renames (FAT32, exFAT) the
                         // launcher cannot replace a file that is open at that moment, so Play would fail.
-                        if (file == null || file.Token == spentToken) file = Reread() ?? file;
+                        // Ours unanswered, the file may have been written anew (Astra restarted before it
+                        // ever answered, on another port): its time and length say so without opening it.
+                        if (file == null || file.Token == spentToken || (failures > 0 && Rewritten())) file = Reread() ?? file;
                         if (file == null || file.Token == spentToken)
                         {
                             Wait(spentToken == null
@@ -866,7 +876,17 @@ namespace Astra.Bridge
         {
             string path = LinkFile.Locate(profileDir, env);
             fileStamp = Stamp(path); // before the read: a file replaced after it differs and is read again
-            return path == null ? null : LinkFile.Read(path, integration, unixMs(), out _);
+            if (path == null) return null;
+            var f = LinkFile.Read(path, integration, unixMs(), out _, out bool unreadable);
+            if (unreadable) fileStamp = null; // not read: the same file is tried again
+            return f;
+        }
+
+        /// <summary>There is a link file, and it is not the one last read.</summary>
+        bool Rewritten()
+        {
+            string stamp = Stamp(LinkFile.Locate(profileDir, env));
+            return stamp != null && stamp != fileStamp;
         }
 
         const string OffUntil = "Link is off until Astra writes a new link file (a new Play, or Astra started again while the game runs)";
@@ -895,9 +915,10 @@ namespace Astra.Bridge
                 return false;
             }
             fileStamp = stamp;
-            var f = LinkFile.Read(path, integration, unixMs(), out string why);
+            var f = LinkFile.Read(path, integration, unixMs(), out string why, out bool unreadable);
             if (f == null)
             {
+                if (unreadable) fileStamp = null; // not read: the same file is tried again
                 if (why != null) State("Astra Link: " + why);
                 return false;
             }

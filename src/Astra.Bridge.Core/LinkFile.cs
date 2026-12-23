@@ -91,8 +91,15 @@ namespace Astra.Bridge
         /// <paramref name="nowUnixMs"/>. Null, with <paramref name="why"/> as a line for the log, when it
         /// cannot be read or must not be used.
         /// </summary>
-        public static LinkFile Read(string path, string integration, long nowUnixMs, out string why)
+        public static LinkFile Read(string path, string integration, long nowUnixMs, out string why) =>
+            Read(path, integration, nowUnixMs, out why, out _);
+
+        /// <summary><see cref="Read(string, string, long, out string)"/>, and whether the file could not be
+        /// read at all (<paramref name="unreadable"/>: someone held it that moment): worth another try as it
+        /// is, where one that was read and refused is not.</summary>
+        internal static LinkFile Read(string path, string integration, long nowUnixMs, out string why, out bool unreadable)
         {
+            unreadable = false;
             string text;
             try
             {
@@ -112,6 +119,7 @@ namespace Astra.Bridge
             }
             catch (Exception e) when (e is ArgumentException || e is IOException || e is UnauthorizedAccessException || e is NotSupportedException || e is System.Security.SecurityException)
             {
+                unreadable = true;
                 why = $"the link file '{path}' cannot be read ({e.Message})";
                 return null;
             }

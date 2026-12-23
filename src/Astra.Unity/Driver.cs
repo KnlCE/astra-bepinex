@@ -157,6 +157,7 @@ namespace Astra.Unity
                     compositor.Bind(shots, settings, ViewOf, cam => cam == main);
                     compositor.Note = m => log.LogInfo("compositor: " + m);
                     compositor.Grade.Note = m => log.LogInfo(m);
+                    compositor.Warn = warn;
                     // Driver.Bones.cs: the items held in her hand follow each main picture taken.
                     compositor.MainTaken = PlaceHeld;
                     Runtime.Bone = TryBone;

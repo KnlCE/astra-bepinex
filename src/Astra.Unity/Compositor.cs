@@ -174,6 +174,34 @@ namespace Astra.Unity
         /// <summary>What the game's image effects do to its picture, while she is drawn after them (Built-in).</summary>
         public PictureGrade Grade { get; } = new PictureGrade();
 
+        // Grade is an optional part: a build that lacks an engine call it needs (an IL2CPP game strips
+        // those it never makes itself) loses the match, and she keeps the game's own light values. It must
+        // never stop her picture (PrepareBuiltIn) or the rest of her light (Driver.SendLight).
+        readonly Feature matching = new Feature("matching her light to the game's picture");
+        Action<Camera> attachGrade;
+        Action<(Camera cam, Vector3 feet, float height, bool placed)> readGrade;
+        Action stopGrade;
+
+        /// <summary>Where an optional part says that it switched itself off.</summary>
+        internal Action<string> Warn;
+
+        /// <summary>Measure the picture when that is due, her own box left out; what every light value of
+        /// hers is multiplied by (1, 1, 1 once the match is off).</summary>
+        public Vector3 ReadGrade(Camera cam, Vector3 feet, float height, bool placed)
+        {
+#if !IL2CPP
+            Grade.Failed ??= e => matching.Fail(e, Warn, stopGrade);
+#endif
+            matching.Run(readGrade ??= ReadGradeNow, (cam, feet, height, placed), Warn, stopGrade ??= Grade.Stop);
+            return Grade.Gain;
+        }
+
+        void ReadGradeNow((Camera cam, Vector3 feet, float height, bool placed) her)
+        {
+            Grade.Her = her.placed ? PictureGrade.AreaOf(her.cam, her.feet, her.height) : null;
+            Grade.Tick();
+        }
+
 #if !IL2CPP
         /// <summary>A tester's measure of her brightness against the picture about her (HDRP's pass reads it;
         /// the Diagnostics "Light" setting asks for it).</summary>
@@ -712,7 +740,7 @@ namespace Astra.Unity
             // The world about her in the same picture moves her light part of the way there (MatchLight).
             Grade.Effects = Settings.Pick(settings.MatchEffects, Defaults?.MatchEffects);
             Grade.Strength = Mathf.Clamp01(Settings.Pick(settings.MatchLight, Defaults?.MatchLight));
-            if (!inside && (Grade.Effects || Grade.Strength > 0f)) Grade.Attach(cam);
+            if (!inside && (Grade.Effects || Grade.Strength > 0f)) matching.Run(attachGrade ??= Grade.Attach, cam, Warn, stopGrade ??= Grade.Stop);
             else Grade.Detach();
             if (attached != cam || attachedEvt != evt)
             {
@@ -917,6 +945,7 @@ namespace Astra.Unity
             DetachBuiltIn();
             if (keptDepth != null) UnityEngine.Object.Destroy(keptDepth);
             foreach (var v in views.Values) Release(v);
+            Grade.Dispose();
             cmd.Release();
             if (mat != null) UnityEngine.Object.Destroy(mat);
             if (bundle != null) bundle.Unload(true);

@@ -96,6 +96,9 @@ namespace Astra.Bridge
             return n == 0 ? 0 : sum / n;
         }
 
+        // The pixels about her, per channel, kept between readings (as EffectsLaw's).
+        [ThreadStatic] static List<double>[] scratch;
+
         /// <summary>The world about her in the copy before her: her box widened by half its width each side,
         /// from a quarter of her height below her feet (the floor she stands on) to her top; the wall behind
         /// her counts too (she is not in this copy). Each pixel as shown: a linear project's values are taken
@@ -105,9 +108,9 @@ namespace Astra.Bridge
             double width = her.XMax - her.XMin, height = her.YMax - her.YMin;
             if (!(width > 0) || !(height > 0)) return default;
             double x0 = her.XMin - 0.5 * width, x1 = her.XMax + 0.5 * width, y0 = her.YMin - 0.25 * height, y1 = her.YMax;
-            var r = new List<double>();
-            var g = new List<double>();
-            var bl = new List<double>();
+            var lists = scratch ??= new[] { new List<double>(), new List<double>(), new List<double>() };
+            foreach (var l in lists) l.Clear();
+            List<double> r = lists[0], g = lists[1], bl = lists[2];
             int n = 0;
             for (int y = 0; y < h; y++)
             {

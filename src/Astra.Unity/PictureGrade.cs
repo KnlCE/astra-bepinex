@@ -32,7 +32,7 @@ namespace Astra.Unity
     /// 64×36.
     /// </para>
     /// </summary>
-    public sealed class PictureGrade
+    public sealed class PictureGrade : IDisposable
     {
         public const int W = 64, H = 36;
 
@@ -93,6 +93,7 @@ namespace Astra.Unity
         public void Attach(Camera cam)
         {
             if (attached != cam) Detach();
+            if (gaveUp) return; // nothing reads the copies any more: none are made
             if (before == null || !before.IsCreated() || after == null || !after.IsCreated())
             {
                 Release();
@@ -111,9 +112,9 @@ namespace Astra.Unity
             }
             if (attached != cam)
             {
+                attached = cam; // first: a failure below is undone by Detach
                 cam.AddCommandBuffer(CameraEvent.BeforeImageEffects, beforeCmd);
                 cam.AddCommandBuffer(CameraEvent.AfterEverything, afterCmd);
-                attached = cam;
                 seenBuffers = -1;
                 nextRead = Time.unscaledTime + 0.5f;
             }
@@ -135,20 +136,25 @@ namespace Astra.Unity
         /// <summary>Stop measuring: the buffers off the camera, her light ungraded.</summary>
         public void Detach()
         {
-            if (attached != null)
-            {
-                attached.RemoveCommandBuffer(CameraEvent.BeforeImageEffects, beforeCmd);
-                attached.RemoveCommandBuffer(CameraEvent.AfterEverything, afterCmd);
-            }
+            var from = attached;
             attached = null;
+            Neutral();
+#if !IL2CPP
+            pair++;
+#endif
+            if (from == null) return;
+            from.RemoveCommandBuffer(CameraEvent.BeforeImageEffects, beforeCmd);
+            from.RemoveCommandBuffer(CameraEvent.AfterEverything, afterCmd);
+        }
+
+        /// <summary>Her light is the game's light values again.</summary>
+        void Neutral()
+        {
             Gain = Vector3.one;
             for (int c = 0; c < 3; c++) logGain[c] = effectsLog[c] = surroundLog[c] = 0;
             effectsHeld.Neutral();
             surroundHeld.Clear();
             gotOne = false;
-#if !IL2CPP
-            pair++;
-#endif
         }
 
         static RenderTexture Small(string name)
@@ -169,6 +175,22 @@ namespace Astra.Unity
             before = after = null;
         }
 
+        /// <summary>No match any more: off the camera, its textures let go of.</summary>
+        public void Stop()
+        {
+            Detach();
+            Release();
+            if (read != null) UnityEngine.Object.Destroy(read);
+            read = null;
+        }
+
+        public void Dispose()
+        {
+            Stop();
+            beforeCmd.Release();
+            afterCmd.Release();
+        }
+
         /// <summary>Read the copies back when due (call once a frame).</summary>
         public void Tick()
         {
@@ -182,8 +204,8 @@ namespace Astra.Unity
                 gotParts = -1;
                 sentAt = Time.unscaledTime;
                 SayFirst("read back without waiting, every 0.5 s");
-                AsyncGPUReadback.Request(before, 0, TextureFormat.RGBAFloat, r => Took(r, p, b));
-                AsyncGPUReadback.Request(after, 0, TextureFormat.RGBAFloat, r => Took(r, p, a));
+                AsyncGPUReadback.Request(before, 0, TextureFormat.RGBAFloat, r => Take(r, p, b));
+                AsyncGPUReadback.Request(after, 0, TextureFormat.RGBAFloat, r => Take(r, p, a));
                 return;
             }
 #endif
@@ -211,10 +233,7 @@ namespace Astra.Unity
             {
                 // a game bound by its GPU hitches at each such read: her light goes back to the game's values
                 gaveUp = true;
-                Gain = Vector3.one;
-                for (int c = 0; c < 3; c++) logGain[c] = effectsLog[c] = surroundLog[c] = 0;
-                effectsHeld.Neutral();
-                surroundHeld.Clear();
+                Stop();
                 Note?.Invoke($"reading the game's picture held its frame {stallMs:0.#} ms, {ReadPace.GiveUpAfter} times in a row: the picture match stops here, her light is the game's light values");
                 return;
             }
@@ -236,6 +255,16 @@ namespace Astra.Unity
         }
 
 #if !IL2CPP
+        /// <summary>A failure in the GPU's answer: it comes outside of the frame that asked, so nobody
+        /// else catches it.</summary>
+        public Action<Exception> Failed { get; set; }
+
+        void Take(AsyncGPUReadbackRequest r, int p, float[] into)
+        {
+            try { Took(r, p, into); }
+            catch (Exception e) when (Failed != null) { Failed(e); }
+        }
+
         void Took(AsyncGPUReadbackRequest r, int p, float[] into)
         {
             if (p != pair) return;
@@ -338,9 +367,9 @@ namespace Astra.Unity
             var up = Vector3.up * height;
             var side = cam.transform.right * (height * 0.3f);
             Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
-            foreach (var p in new[] { feet - side, feet + side, feet + up - side, feet + up + side })
+            for (int i = 0; i < 4; i++) // no array: this runs with every light message
             {
-                var v = cam.WorldToViewportPoint(p);
+                var v = cam.WorldToViewportPoint(feet + ((i & 1) == 0 ? -side : side) + (i < 2 ? Vector3.zero : up));
                 if (v.z <= 0f) return null;
                 min = Vector2.Min(min, v);
                 max = Vector2.Max(max, v);

@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using Astra.Bridge;
 using Astra.Sdk;
+using UnityEngine;
 
 namespace Astra.Unity
 {
@@ -15,6 +16,10 @@ namespace Astra.Unity
         readonly Feature linking = new Feature("Astra Link");
 
         Action stepLink, closeLink;
+
+        /// <summary>When to try the link file again that could not be read as the integration came
+        /// (someone held it that moment); 0 = there is nothing to try.</summary>
+        float linkAgainAt;
 
         /// <summary>
         /// Astra Link, the AI's channel (AstraPlugins <c>spec/games/link-v1.md</c>): the integration in
@@ -53,14 +58,18 @@ namespace Astra.Unity
                     if (linked != null) OpenLink(linked);
                 }
             }
+            else if (linkAgainAt > 0 && linked != null && Time.unscaledTime >= linkAgainAt) OpenLink(linked);
             linked?.Link.Pump();
         }
 
         void OpenLink(GameIntegration gi)
         {
-            var c = LinkClient.TryCreate(ProfileDir(), gi.Id, "astra-unity/" + AstraSdk.Version, out string why);
+            bool again = linkAgainAt > 0; // its line is in the log already
+            var c = LinkClient.TryCreate(ProfileDir(), gi.Id, "astra-unity/" + AstraSdk.Version, out string why, out bool unreadable);
+            linkAgainAt = unreadable ? Time.unscaledTime + 2f : 0;
             if (c == null)
             {
+                if (again && unreadable) return;
                 if (why != null) log.LogWarning(why.StartsWith("Astra Link", StringComparison.Ordinal) ? why : "Astra Link: " + why);
                 return;
             }
@@ -74,6 +83,7 @@ namespace Astra.Unity
         {
             var gi = linked;
             linked = null;
+            linkAgainAt = 0;
             gi?.Link.Detach();
         }
 
