@@ -29,6 +29,12 @@ namespace Astra.Bridge
         /// short as 250 ms) only spams the engine's log for no chance of a different answer.</summary>
         const int AnotherGameRetryMs = 10000;
 
+        /// <summary>How long after this game's own connection to her broke a refusal saying
+        /// <see cref="AnotherGameHoldsHer"/> may still mean this game's OWN dead connection: the engine keeps
+        /// a silent one for up to 10 s (PROTOCOL.md). Within it the link retries every <c>retryMs</c>, so it
+        /// is back as soon as that seat is let go; counted from the break, never from a refusal, so it ends.</summary>
+        internal int OwnSeatWindowMs = 15000;
+
         readonly string client;
         readonly string host;
         readonly int port;
@@ -42,6 +48,10 @@ namespace Astra.Bridge
         volatile bool ready;
         int session;
         string lastState;
+        // The link's own thread only (unlike `ready`, which a failed Send clears from the game's): did the
+        // engine answer THIS connection's hello, and when did the last answered connection break.
+        bool answered, heldHer;
+        int brokeAtMs;
         readonly HashSet<string> loggedErrors = new HashSet<string>(); // per CONNECTION: cleared on every new one
         // For the link's whole life (a reconnect does not repeat them); never about the parameters the
         // foundation itself measures and sends in every game.
@@ -230,6 +240,7 @@ namespace Astra.Bridge
                 {
                     socket = WebSocketClient.Connect(host, port, "/", 2000);
                     ws = socket;
+                    answered = false;
                     loggedErrors.Clear(); // a new connection: an engine error is worth saying again
                     LastError = null;
                     // hello.params goes to an engine that takes it, or whose caps are not known yet (an
@@ -247,8 +258,9 @@ namespace Astra.Bridge
                     }
                     State("Astra closed the connection" + (LastError != null ? $" ({LastError})" : ""));
                     // That refusal will not change until the other game lets go: retrying every
-                    // retryMs (as fast as 250 ms) only spams Astra's log for nothing.
-                    if (LastError == AnotherGameHoldsHer) wait = AnotherGameRetryMs;
+                    // retryMs (as fast as 250 ms) only spams Astra's log for nothing. Unless the "other
+                    // game" may be this one: its own connection, broken a moment ago and not yet let go.
+                    if (LastError == AnotherGameHoldsHer && !SeatMayBeOurs()) wait = AnotherGameRetryMs;
                 }
                 catch (IOException e)
                 {
@@ -267,9 +279,22 @@ namespace Astra.Bridge
                     ready = false;
                     ws = null;
                     socket?.Dispose();
+                    if (answered)
+                    {
+                        answered = false;
+                        heldHer = true;
+                        brokeAtMs = Environment.TickCount;
+                    }
                 }
                 stopping.WaitOne(wait);
             }
+        }
+
+        /// <summary>Did this game hold her until less than <see cref="OwnSeatWindowMs"/> ago?</summary>
+        bool SeatMayBeOurs()
+        {
+            if (heldHer && unchecked(Environment.TickCount - brokeAtMs) >= OwnSeatWindowMs) heldHer = false;
+            return heldHer;
         }
 
         void Handle(string text)
@@ -290,6 +315,7 @@ namespace Astra.Bridge
                 if (reply.Version != Messages.ProtocolVersion)
                     Log?.Invoke($"Astra speaks protocol v{reply.Version}, this mod v{Messages.ProtocolVersion}");
                 hello = reply;
+                answered = true;
                 captureInbox = reply.Inbox;
                 LastError = null;
                 Interlocked.Increment(ref session);

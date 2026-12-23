@@ -147,6 +147,78 @@ public class BridgeLinkTests
         Assert.Equal(1, Volatile.Read(ref connections));
     }
 
+    /// <summary>An engine that answers the first <paramref name="held"/> hellos and drops each of those
+    /// connections, then refuses every next one as if another game held her; when each hello came, in ms.</summary>
+    static async Task<List<long>> HellosAfterABreak(int held, int ownSeatWindowMs, int retryMs, int runMs)
+    {
+        int port = FreePort();
+        var http = new HttpListener();
+        http.Prefixes.Add($"http://127.0.0.1:{port}/");
+        http.Start();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var hellos = new List<long>();
+        var serverLoop = Task.Run(async () =>
+        {
+            for (int n = 0; ; n++)
+            {
+                HttpListenerContext ctx;
+                try { ctx = await http.GetContextAsync(); }
+                catch (Exception) { return; }
+                var ws = (await ctx.AcceptWebSocketAsync(null)).WebSocket;
+                await Receive(ws);
+                lock (hellos) hellos.Add(clock.ElapsedMilliseconds);
+                await Send(ws, n < held
+                    ? "{\"t\":\"hello\",\"v\":1,\"engine\":\"e\",\"ver\":\"0\",\"shm\":\"x\",\"maxW\":8,\"maxH\":8}"
+                    : "{\"t\":\"error\",\"msg\":\"another game already holds Astra\"}");
+                await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
+            }
+        });
+
+        using (var link = new BridgeLink("test", port, retryMs: retryMs) { OwnSeatWindowMs = ownSeatWindowMs })
+        {
+            link.Start();
+            while (clock.ElapsedMilliseconds < runMs)
+            {
+                link.MarkWanted(); // the game is alive all along
+                await Task.Delay(50);
+            }
+        }
+        http.Stop();
+        try { await serverLoop; } catch (Exception) { /* the listener was stopped under it */ }
+        lock (hellos) return new List<long>(hellos);
+    }
+
+    /// <summary>The "other game" may be this one: its own connection broke and the engine has not let that
+    /// seat go yet. Ten seconds of waiting there outlasts an engine that closes when no game is on it.</summary>
+    [Fact]
+    public async Task a_refusal_right_after_its_own_connection_broke_is_retried_soon()
+    {
+        var hellos = await HellosAfterABreak(held: 1, ownSeatWindowMs: 15000, retryMs: 250, runMs: 3000);
+
+        // The answered one, the first refusal, and at least one more: the 10 s wait did not run.
+        Assert.True(hellos.Count >= 3, $"{hellos.Count} hellos in 3 s");
+    }
+
+    /// <summary>A game that never held her is refused by a game that does: the window is not for it.</summary>
+    [Fact]
+    public async Task a_game_that_never_held_her_still_backs_off()
+    {
+        var hellos = await HellosAfterABreak(held: 0, ownSeatWindowMs: 15000, retryMs: 250, runMs: 2500);
+
+        Assert.Single(hellos);
+    }
+
+    /// <summary>The window is counted from the break, so refusals do not keep it open: past it the seat is
+    /// another game's and the long wait is back.</summary>
+    [Fact]
+    public async Task past_the_window_the_refusal_backs_off_again()
+    {
+        var hellos = await HellosAfterABreak(held: 1, ownSeatWindowMs: 1500, retryMs: 250, runMs: 6000);
+
+        Assert.True(hellos.Count >= 3, $"{hellos.Count} hellos in 6 s");
+        Assert.True(hellos[hellos.Count - 1] < 4000, $"still retrying {hellos[hellos.Count - 1]} ms after the start");
+    }
+
     /// <summary>hello.params and hello.caps go out in the hello; the engine's warn messages come back
     /// through the Warn sink, each distinct one once.</summary>
     [Fact]
