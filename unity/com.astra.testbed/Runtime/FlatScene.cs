@@ -6,7 +6,9 @@ using UnityEngine;
 /// 2D games have): sprites on sorting layers' orders, a player with a <see cref="Rigidbody2D"/>, tagged
 /// <c>Player</c>, that runs right, jumps a gap and onto a platform, comes back, jumps on the spot, stands, and
 /// goes through a door into another room. Pillars of the foreground must hide her, the wall behind must not; she
-/// must jump where the player did and stand only on the ground.
+/// must jump where the player did and stand only on the ground. <c>flat-nested</c>: the player and the level hang
+/// under one object. <c>flat-two</c>: the player is a box with a circle below it for the feet. She must behave the
+/// same in all of them.
 /// </summary>
 sealed class FlatScene
 {
@@ -26,8 +28,10 @@ sealed class FlatScene
 
     public Vector3 Position => body.transform.position;
 
-    public FlatScene(Camera camera, bool deep)
+    public FlatScene(Camera camera, string kind)
     {
+        bool deep = kind == "flat-deep";
+        level = kind == "flat-nested" ? new GameObject("Level").transform : null;
         cam = camera;
         cam.clearFlags = CameraClearFlags.SolidColor;
         cam.backgroundColor = new Color(0.16f, 0.2f, 0.3f);
@@ -52,12 +56,25 @@ sealed class FlatScene
         body.gravityScale = 2;
         body.constraints = RigidbodyConstraints2D.FreezeRotation;
         body.interpolation = RigidbodyInterpolation2D.Interpolate;
-        player.GetComponent<BoxCollider2D>().sharedMaterial = new PhysicsMaterial2D { friction = 0 };
+        var smooth = new PhysicsMaterial2D { friction = 0 };
+        var box = player.GetComponent<BoxCollider2D>();
+        box.sharedMaterial = smooth;
+        if (kind == "flat-two")
+        {
+            // The box ends 0.64 above the ground, the circle (0.4 across its radius here) stands on it.
+            box.size = new Vector2(1, 0.6f);
+            box.offset = new Vector2(0, 0.2f);
+            var feet = player.AddComponent<CircleCollider2D>();
+            feet.radius = 0.25f;
+            feet.offset = new Vector2(0, -0.25f);
+            feet.sharedMaterial = smooth;
+        }
         lastX = Position.x;
         Look();
     }
 
     static Sprite white;
+    static Transform level;
 
     static GameObject Sprite(string name, float x, float y, float w, float h, Color c, int order, bool solid)
     {
@@ -71,6 +88,7 @@ sealed class FlatScene
         var g = new GameObject(name);
         g.transform.position = new Vector3(x, y, 0);
         g.transform.localScale = new Vector3(w, h, 1);
+        if (level != null) g.transform.SetParent(level, true);
         var r = g.AddComponent<SpriteRenderer>();
         r.sprite = white;
         r.color = c;
