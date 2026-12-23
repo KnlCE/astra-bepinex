@@ -32,7 +32,12 @@ public class FrameRingTests : IDisposable
     void Put(long at, long v) => BitConverter.GetBytes(v).CopyTo(mem, at);
     void Put(long at, float v) => BitConverter.GetBytes(v).CopyTo(mem, at);
     void Put(long at, double v) => BitConverter.GetBytes(v).CopyTo(mem, at);
-    void Flush() => File.WriteAllBytes(path, mem);
+    /// <summary>Over the file in place: Windows lets nobody cut a file a ring has mapped, and WriteAllBytes cuts it first.</summary>
+    void Flush()
+    {
+        using var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+        file.Write(mem, 0, mem.Length);
+    }
 
     /// <summary>Publish a w×h frame into <paramref name="slot"/> the way the engine does.</summary>
     /// <paramref name="ns"/> is the engine's publish clock (default: later publishes, later times);
