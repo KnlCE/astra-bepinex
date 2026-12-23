@@ -28,38 +28,34 @@ namespace Astra.Bridge
         {
             for (int y = 0; y < h; y++)
             {
-                byte* s = from + (long)y * w * 4;
-                byte* d = to + (long)(h - 1 - y) * w * 4;
-                for (int x = 0; x < w; x++, s += 4, d += 4)
+                uint* s = (uint*)from + (long)y * w;
+                uint* d = (uint*)to + (long)(h - 1 - y) * w;
+                for (int x = 0; x < w; x++, s++, d++)
                 {
-                    int a = s[3];
-                    if (a == 255)
+                    // Each texel is read once: the engine may be writing this very frame (it is thrown away after,
+                    // when the ring says so), and a second look at an alpha may find another one.
+                    uint own = *s, of = own;
+                    if (own >> 24 == 0)
                     {
-                        *(uint*)d = *(uint*)s;
-                        continue;
+                        of = x > 0 ? s[-1] : 0;
+                        if (of >> 24 == 0 && x < w - 1) of = s[1];
+                        if (of >> 24 == 0 && y > 0) of = s[-w];
+                        if (of >> 24 == 0 && y < h - 1) of = s[w];
                     }
-                    byte* c = s;
-                    if (a == 0)
-                    {
-                        c = x > 0 && s[-1] != 0 ? s - 4
-                            : x < w - 1 && s[7] != 0 ? s + 4
-                            : y > 0 && s[3 - w * 4] != 0 ? s - w * 4
-                            : y < h - 1 && s[3 + w * 4] != 0 ? s + w * 4 : null;
-                        if (c == null)
-                        {
-                            *(uint*)d = 0;
-                            continue;
-                        }
-                    }
-                    int of = c[3];
-                    d[0] = One(c[0], of);
-                    d[1] = One(c[1], of);
-                    d[2] = One(c[2], of);
-                    d[3] = (byte)a;
+                    *d = Straight(of) | (own & 0xff000000);
                 }
             }
         }
 
-        static byte One(int c, int a) => (byte)Math.Min(255, (c * 255 + a / 2) / a);
+        /// <summary>The straight colour of a premultiplied texel, without its alpha; nothing for a clear one.</summary>
+        internal static uint Straight(uint texel)
+        {
+            uint a = texel >> 24;
+            if (a == 0) return 0;
+            if (a == 255) return texel & 0xffffff;
+            return One(texel & 255, a) | One(texel >> 8 & 255, a) << 8 | One(texel >> 16 & 255, a) << 16;
+        }
+
+        static uint One(uint c, uint a) => Math.Min(255, (c * 255 + a / 2) / a);
     }
 }

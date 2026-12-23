@@ -16,8 +16,8 @@ games (BepInEx 6), built from one code base.
   render pipelines.
 - **Unity 2020.3** (Mono) — the **Built-in** pipeline, run on the testbed. URP and HDRP games on
   2020 are untested (that line has no end-of-frame event: she is drawn right after the main
-  camera). **Unity 2019.4** is not supported yet: its shader bundle still has to
-  be built (see Build).
+  camera). **Unity 2019.4** (Mono): its shader bundle is built and loads on the Built-in testbed;
+  no real 2019 game has been tried yet.
 - **Windows**, and **Linux through Proton** (see below).
 - **BepInEx 5, Mono** — the tested, supported path.
 - **BepInEx 6, IL2CPP, is experimental**: the IL2CPP runner (v0.6.1) has run in two real IL2CPP
@@ -159,11 +159,10 @@ tools/pack.sh [<an IL2CPP game>/BepInEx/interop]   # everything → artifacts/
 no NuGet package; [`CONTRIBUTING.md`](CONTRIBUTING.md#everything-toolspacksh) says which folders to
 point it at. On a fresh clone it builds what it can and ends by naming what it left out and the
 variable that brings each part back. The composite shader is a Unity asset bundle per Unity line,
-embedded in the plugins: 2020 (2020.3.49), 2021 (2021.3.35), 2022 (2022.3.62) and 6000 (6000.3.18)
+embedded in the plugins: 2019 (2019.4.41), 2020 (2020.3.49), 2021 (2021.3.35), 2022 (2022.3.62) and 6000 (6000.3.18)
 today. A bundle loads in its own line and newer ones, never older, and the plugin picks the newest
-one not newer than the game's line, so a new line needs only its bundle file. The 2019 line's is
-welcome ([how](CONTRIBUTING.md#a-shader-bundle-for-another-unity-line); the 2019.4 editor refuses
-batch mode without a legacy licence file). The build fails if any pass of the shader is missing for
+one not newer than the game's line, so a new line needs only its bundle file
+([how](CONTRIBUTING.md#a-shader-bundle-for-another-unity-line)). The build fails if any pass of the shader is missing for
 one of a bundle's graphics APIs (`tools/check-bundles.py`). An IL2CPP game's build strips the engine
 API the game never uses; check the IL2CPP flavour against a game with
 [the stripping audit](CONTRIBUTING.md#il2cpp-games-the-stripping-audit). `unity/AstraTestbed` is a
