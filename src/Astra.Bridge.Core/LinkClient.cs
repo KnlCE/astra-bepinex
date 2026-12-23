@@ -192,9 +192,16 @@ namespace Astra.Bridge
         /// <param name="unixMs">Wall-clock ms, for the file's expiry; null = the system clock.</param>
         /// <param name="env">Reads an environment variable; null = the process's own.</param>
         public static LinkClient TryCreate(string profileDir, string integration, string client, out string why,
+            Timings timings = null, Func<double> clock = null, Func<long> unixMs = null, Func<string, string> env = null) =>
+            TryCreate(profileDir, integration, client, out why, out _, timings, clock, unixMs, env);
+
+        /// <summary>The same, and whether the file is there and could not be read (<paramref name="unreadable"/>:
+        /// someone held it that moment): worth another try in a while.</summary>
+        internal static LinkClient TryCreate(string profileDir, string integration, string client, out string why, out bool unreadable,
             Timings timings = null, Func<double> clock = null, Func<long> unixMs = null, Func<string, string> env = null)
         {
             why = null;
+            unreadable = false;
             try
             {
                 string path = LinkFile.Locate(profileDir, env);
@@ -206,7 +213,7 @@ namespace Astra.Bridge
                 }
                 long now = (unixMs ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))();
                 string stamp = Stamp(path);
-                var f = LinkFile.Read(path, integration, now, out why);
+                var f = LinkFile.Read(path, integration, now, out why, out unreadable);
                 return f == null ? null : new LinkClient(f, profileDir, integration, client, timings, clock, unixMs, env) { fileStamp = stamp };
             }
             catch (Exception e)

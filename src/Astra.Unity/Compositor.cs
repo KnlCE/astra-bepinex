@@ -189,6 +189,9 @@ namespace Astra.Unity
         /// hers is multiplied by (1, 1, 1 once the match is off).</summary>
         public Vector3 ReadGrade(Camera cam, Vector3 feet, float height, bool placed)
         {
+#if !IL2CPP
+            Grade.Failed ??= e => matching.Fail(e, Warn, stopGrade);
+#endif
             matching.Run(readGrade ??= ReadGradeNow, (cam, feet, height, placed), Warn, stopGrade ??= Grade.Stop);
             return Grade.Gain;
         }

@@ -546,9 +546,30 @@ public class LinkClientTests : IDisposable
     }
 
     [Fact]
+    public void A_link_file_held_by_someone_as_the_game_starts_is_worth_another_try()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only there does an open file refuse a reader");
+        WriteFile();
+        LinkClient Try(out bool unreadable) => LinkClient.TryCreate(dir, Id, "tests/1.0", out _, out unreadable, Fast, () => now, env: _ => null);
+        using (new FileStream(Path.Combine(dir, LinkFile.FileName), FileMode.Open, FileAccess.Read, FileShare.Delete))
+        {
+            Assert.Null(Try(out bool held));
+            Assert.True(held);
+        }
+        using (var c = Try(out bool unreadable))
+        {
+            Assert.NotNull(c);
+            Assert.False(unreadable);
+        }
+        WriteFile(expiresIn: -1000); // read, and refused: no other try reads anything else in it
+        Assert.Null(Try(out bool refused));
+        Assert.False(refused);
+    }
+
+    [Fact]
     public async Task A_new_link_file_held_by_someone_at_that_moment_is_read_when_they_let_go()
     {
-        if (!OperatingSystem.IsWindows()) return; // only there does an open file refuse a reader
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only there does an open file refuse a reader");
         WriteFile(expiresIn: 300);
         mock.Dispose();
         using var c = Client(new LinkClient.Timings { RetryMinMs = 20, RetryMaxMs = 50, ConnectTimeoutMs = 200, KeeperMs = 20, WatchFileMs = 20 }, write: false);

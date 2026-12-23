@@ -204,8 +204,8 @@ namespace Astra.Unity
                 gotParts = -1;
                 sentAt = Time.unscaledTime;
                 SayFirst("read back without waiting, every 0.5 s");
-                AsyncGPUReadback.Request(before, 0, TextureFormat.RGBAFloat, r => Took(r, p, b));
-                AsyncGPUReadback.Request(after, 0, TextureFormat.RGBAFloat, r => Took(r, p, a));
+                AsyncGPUReadback.Request(before, 0, TextureFormat.RGBAFloat, r => Take(r, p, b));
+                AsyncGPUReadback.Request(after, 0, TextureFormat.RGBAFloat, r => Take(r, p, a));
                 return;
             }
 #endif
@@ -255,6 +255,16 @@ namespace Astra.Unity
         }
 
 #if !IL2CPP
+        /// <summary>A failure in the GPU's answer: it comes outside of the frame that asked, so nobody
+        /// else catches it.</summary>
+        public Action<Exception> Failed { get; set; }
+
+        void Take(AsyncGPUReadbackRequest r, int p, float[] into)
+        {
+            try { Took(r, p, into); }
+            catch (Exception e) when (Failed != null) { Failed(e); }
+        }
+
         void Took(AsyncGPUReadbackRequest r, int p, float[] into)
         {
             if (p != pair) return;
