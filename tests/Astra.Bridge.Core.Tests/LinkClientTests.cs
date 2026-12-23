@@ -40,10 +40,10 @@ public class LinkClientTests : IDisposable
     };
 
     /// <summary>Write the link file as the launcher does: whole, by a rename over the old one.</summary>
-    void WriteFile(string token = Token, long expiresIn = 600_000, int port = 0)
+    void WriteFile(string token = Token, long expiresIn = 600_000, int port = 0, string name = LinkFile.FileName)
     {
         long ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        string path = Path.Combine(dir, LinkFile.FileName);
+        string path = Path.Combine(dir, name);
         File.WriteAllText(path + ".tmp",
             "{\"schema\":1,\"url\":\"ws://127.0.0.1:" + (port != 0 ? port : mock.Port) + "/link\",\"token\":\"" + token + "\",\"integration\":\"" + Id + "\"," +
             "\"game\":\"892970\",\"issued_unix_ms\":" + ms + ",\"expires_unix_ms\":" + (ms + expiresIn) + "}");
@@ -431,7 +431,7 @@ public class LinkClientTests : IDisposable
     }
 
     [Fact]
-    public async Task The_link_file_is_read_again_only_for_a_new_token_never_on_every_retry()
+    public async Task A_link_file_that_did_not_change_is_never_opened_on_a_retry()
     {
         var l = new TcpListener(IPAddress.Loopback, 0);
         l.Start();
@@ -441,10 +441,13 @@ public class LinkClientTests : IDisposable
         using var c = Client(write: false);
         c.Start();
         await Task.Delay(200, TestContext.Current.CancellationToken);
-        WriteFile(); // the same token, now naming the mock's port
-        // A client that read the file on every retry would connect at its next one (a connect to a
-        // closed port takes about a second on Windows); this one keeps what it read until its token is
-        // spent (the launcher may be replacing the file while it is open).
+        // Another text of the same length and write time, naming the mock's port: only a client that opens
+        // the file on its retries could know (the launcher may be replacing it while it is open).
+        string path = Path.Combine(dir, LinkFile.FileName), aside = path + ".next";
+        WriteFile(name: LinkFile.FileName + ".next");
+        Assert.Equal(new FileInfo(path).Length, new FileInfo(aside).Length);
+        File.SetLastWriteTimeUtc(aside, File.GetLastWriteTimeUtc(path));
+        File.Move(aside, path, true);
         Assert.Null(await mock.Accept(2500));
         Assert.False(c.Over);
     }
@@ -524,6 +527,44 @@ public class LinkClientTests : IDisposable
         lock (log) Assert.Contains(log, l2 => l2.Contains("expired"));
         WriteFile(token: "a-token-of-a-new-play");
         await Session(c, Welcome("r1"), expectToken: "a-token-of-a-new-play");
+    }
+
+    [Fact]
+    public async Task Astra_restarted_on_another_port_before_it_ever_answered_is_found_by_the_new_file()
+    {
+        var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        int closed = ((IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        WriteFile(port: closed);
+        using var c = Client(new LinkClient.Timings { RetryMinMs = 20, RetryMaxMs = 50, ConnectTimeoutMs = 200, KeeperMs = 20, WatchFileMs = 20 }, write: false);
+        c.Start();
+        PumpUntil(c, () => { lock (log) return log.Exists(x => x.Contains("not reachable")); }, "the first refusal");
+        Assert.False(c.Over); // its token is good and unspent: only the port is an old one
+        WriteFile(token: "a-token-of-the-new-astra");
+        await Session(c, Welcome("r1"), expectToken: "a-token-of-the-new-astra");
+    }
+
+    [Fact]
+    public async Task A_new_link_file_held_by_someone_at_that_moment_is_read_when_they_let_go()
+    {
+        if (!OperatingSystem.IsWindows()) return; // only there does an open file refuse a reader
+        WriteFile(expiresIn: 300);
+        mock.Dispose();
+        using var c = Client(new LinkClient.Timings { RetryMinMs = 20, RetryMaxMs = 50, ConnectTimeoutMs = 200, KeeperMs = 20, WatchFileMs = 20 }, write: false);
+        c.Start();
+        PumpUntil(c, () => c.Over, "the client to stop at expiry");
+        using var again = new Mock();
+        string path = Path.Combine(dir, LinkFile.FileName), aside = path + ".next";
+        WriteFile(token: "written-while-held", port: again.Port, name: LinkFile.FileName + ".next");
+        using (new FileStream(aside, FileMode.Open, FileAccess.Read, FileShare.Delete))
+        {
+            File.Move(aside, path, true);
+            PumpUntil(c, () => { lock (log) return log.Exists(x => x.Contains("cannot be read")); }, "the refused read");
+        }
+        var p = await again.Accept();
+        Assert.NotNull(p);
+        Assert.Equal("written-while-held", (await p.Next())["token"]);
     }
 
     [Fact]

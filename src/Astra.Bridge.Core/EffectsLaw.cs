@@ -63,6 +63,10 @@ namespace Astra.Bridge
 
         static double Luma(float[] p, int i) => 0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2];
 
+        // The pixels' log ratios, per channel, kept between readings: a reading every half second made
+        // some 200 KB of garbage each time.
+        [ThreadStatic] static List<double>[] scratch;
+
         /// <summary>Read what the effects did.</summary>
         /// <param name="before">The copy before the effects: <paramref name="w"/>×<paramref name="h"/> pixels,
         /// RGB, rows in order.</param>
@@ -77,7 +81,8 @@ namespace Astra.Bridge
             double apart = Math.Min(straight, flipped);
             if (double.IsPositiveInfinity(apart)) return new Reading { Why = "too little of the world to read" };
             if (apart > Unrelated) return new Reading { Why = $"the pictures before and after do not match (mean log difference {apart:0.##})", Apart = apart };
-            var ratios = new[] { new List<double>(w * h), new List<double>(w * h), new List<double>(w * h) };
+            var logs = scratch ??= new[] { new List<double>(w * h), new List<double>(w * h), new List<double>(w * h) };
+            foreach (var l in logs) l.Clear();
             int pixels = 0;
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
@@ -89,19 +94,19 @@ namespace Astra.Bridge
                     pixels++;
                     for (int c = 0; c < 3; c++)
                         if (before[i + c] > 0.005f && after[j + c] >= 0f)
-                            ratios[c].Add(Math.Max(after[j + c], 1e-4) / before[i + c]);
+                            logs[c].Add(Math.Log(Math.Max(after[j + c], 1e-4) / before[i + c]));
                 }
             if (pixels < MinPixels) return new Reading { Why = "too few mid-tones", Pixels = pixels };
             var got = new Reading { Pixels = pixels, Flipped = flip, Apart = apart };
             var m = new double[3];
             for (int c = 0; c < 3; c++)
             {
-                var logs = ratios[c].ConvertAll(Math.Log);
-                if (logs.Count < MinPixels) return new Reading { Why = "too few mid-tones in a channel", Pixels = pixels, Flipped = flip, Apart = apart };
-                double mid = Median(logs);
+                var v = logs[c];
+                if (v.Count < MinPixels) return new Reading { Why = "too few mid-tones in a channel", Pixels = pixels, Flipped = flip, Apart = apart };
+                double mid = Median(v);
                 m[c] = Math.Exp(mid);
-                var dev = logs.ConvertAll(l => Math.Abs(l - mid));
-                got.Spread = Math.Max(got.Spread, Median(dev));
+                for (int i = 0; i < v.Count; i++) v[i] = Math.Abs(v[i] - mid);
+                got.Spread = Math.Max(got.Spread, Median(v));
             }
             got.R = m[0];
             got.G = m[1];

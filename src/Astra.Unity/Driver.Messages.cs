@@ -49,9 +49,7 @@ namespace Astra.Unity
             // What the game's image effects do to its picture, where she is drawn after them (else 1).
             if (compositor != null)
             {
-                compositor.Grade.Her = her.Placed ? PictureGrade.AreaOf(cam, her.Position, HerHeight * scale) : null;
-                compositor.Grade.Tick();
-                light.Grade = compositor.Grade.Gain;
+                light.Grade = compositor.ReadGrade(cam, her.Position, HerHeight * scale, her.Placed);
                 light.GainField = link.Supports("light.gain");
             }
             // Its slope only to an engine that knows the word: an older one keeps its curve anyway.
