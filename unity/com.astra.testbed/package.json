@@ -3,5 +3,6 @@
   "version": "1.0.0",
   "displayName": "Astra testbed",
   "description": "The tiny game the Astra foundation is tested on, built in code: shared by the URP, HDRP and Built-in testbed projects.",
-  "unity": "2019.4"
+  "unity": "2019.4",
+  "dependencies": { "com.unity.modules.physics2d": "1.0.0" }
 }

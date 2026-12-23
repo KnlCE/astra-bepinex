@@ -37,6 +37,7 @@ namespace Astra.Unity
         public ConfigEntry<float> MatchLight;
         public ConfigEntry<bool> SendLight;
         public ConfigEntry<bool> Shadows;
+        public ConfigEntry<string> Flat;
 
         public ConfigEntry<bool> PictureAge;
         public ConfigEntry<bool> FollowLog;
@@ -62,7 +63,7 @@ namespace Astra.Unity
                 RingPath = c.Bind("Connection", "RingPath", "",
                     "Map the frame ring from here instead of where Astra says (a path, or a Windows mapping name). Empty = automatic."),
 
-                Scale = c.Bind("Astra", "Scale", 1f, "Her size in this game's world (1 = her own height in metres)."),
+                Scale = c.Bind("Astra", "Scale", 1f, "Her size in this game's world (1 = her own height in metres; in a 2D game, 1 = as tall as the player)."),
                 PlayerObject = c.Bind("Follow", "PlayerObject", "",
                     "Name of the GameObject she follows. Empty = automatic (this game's integration, else the nearest object tagged Player, else the camera)."),
                 KeepDistance = c.Bind("Follow", "KeepDistance", 1.6f, "Her personal space: she never comes closer to you on her own (game units)."),
@@ -94,6 +95,8 @@ namespace Astra.Unity
                 SendLight = c.Bind("Picture", "SendLight", true, "Light her with this game's sun and sky."),
                 Shadows = c.Bind("Picture", "Shadows", true,
                     "Let this game's own lights cast her shadow (a copy of her body that only casts shadows, never drawn)."),
+                Flat = c.Bind("Picture", "Flat", "auto",
+                    "2D games: she is one of the game's sprites, beside the player's, and goes the way they went. auto = when the player has a body of Unity's 2D physics; on / off = always / never."),
                 PictureAge = c.Bind("Diagnostics", "PictureAge", false,
                     "Every 10 s while she is drawn, log how old her picture was when shown (game frames and ms since its camera was sent) and how far the camera had turned and moved since: what she lags or doubles by. For testers."),
                 FollowLog = c.Bind("Diagnostics", "Follow", false,

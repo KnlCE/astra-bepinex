@@ -13,7 +13,7 @@ using UnityEngine.Rendering;
 /// <see cref="CharacterController"/> — that walks a loop, runs, jumps, while a third-person camera
 /// follows and now and then whips round (the turn that shows ghosting).
 /// <para>
-/// Command line: <c>-astraShots &lt;dir&gt;</c> saves a PNG every 4 s; <c>-astraQuit &lt;s&gt;</c> quits
+/// Command line: <c>-astraShots &lt;dir&gt;</c> saves a PNG every 4 s (<c>-astraEvery &lt;s&gt;</c>: as often as that); <c>-astraQuit &lt;s&gt;</c> quits
 /// then; <c>-astraOffscreen</c> renders into a texture (batch mode has no window);
 /// <c>-astraScene dark</c> is the LIGHT test instead of the walk: a closed room the sun cannot reach,
 /// a near-black ambient (what a cave's baked probes give), and — one after the other, 4 s each —
@@ -27,6 +27,11 @@ using UnityEngine.Rendering;
 /// <c>-astraForeignBuffer</c> (with the glass scene): the camera also runs a command buffer of the
 /// "game's" own before its transparent objects (Built-in BeforeForwardAlpha), painting a red stain
 /// over her legs, the way ULTRAKILL composites its blood there.
+/// <c>-astraTimes</c>: no frame-rate limit, and at the quit the log says how long the frames after the third second
+/// took (median, 95th percentile).
+/// <c>-astraRate N</c>: N frames a second instead of 60. <c>-astraWay file</c>: in a 2D scene, where the player
+/// and she were in every frame (time, player x and y, her x, y and size), to see that she goes evenly.
+/// <c>-astraScene flat</c>, <c>flat-deep</c>, <c>flat-nested</c> and <c>flat-two</c> are a 2D game: <see cref="FlatScene"/>.
 /// </para>
 /// </summary>
 public sealed class Testbed : MonoBehaviour
@@ -45,6 +50,12 @@ public sealed class Testbed : MonoBehaviour
     int shotN;
     RenderTexture offscreen;
     bool dark, glass, foreign;
+    FlatScene flat;
+    System.Collections.Generic.List<float> times;
+    string wayFile;
+    Transform hers;
+    readonly System.Text.StringBuilder way = new System.Text.StringBuilder();
+    string flatKind;
     Light lamp, torch;
     Light[] party;
 
@@ -57,12 +68,31 @@ public sealed class Testbed : MonoBehaviour
         for (int i = 0; i < args.Length - 1; i++)
         {
             if (args[i] == "-astraShots") shots = args[i + 1];
+            if (args[i] == "-astraEvery") nextShot = shotEvery = float.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
+            if (args[i] == "-astraWay") wayFile = args[i + 1];
             if (args[i] == "-astraQuit") quitAt = float.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
-            if (args[i] == "-astraScene") { dark = args[i + 1] == "dark"; glass = args[i + 1] == "glass"; }
+            if (args[i] == "-astraScene") { dark = args[i + 1] == "dark"; glass = args[i + 1] == "glass"; if (args[i + 1].StartsWith("flat")) flatKind = args[i + 1]; }
         }
         if (shots != null) Directory.CreateDirectory(shots);
         Application.targetFrameRate = 60;
-        BuildWorld();
+        if (Array.IndexOf(args, "-astraTimes") >= 0)
+        {
+            times = new System.Collections.Generic.List<float>(65536);
+            Application.targetFrameRate = -1;
+            QualitySettings.vSyncCount = 0;
+        }
+        int rate = Array.IndexOf(args, "-astraRate");
+        if (rate >= 0)
+        {
+            Application.targetFrameRate = int.Parse(args[rate + 1]);
+            QualitySettings.vSyncCount = 0;
+        }
+        if (flatKind != null)
+        {
+            cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
+            flat = new FlatScene(cam, flatKind);
+        }
+        else BuildWorld();
         foreign = Array.IndexOf(args, "-astraForeignBuffer") >= 0;
         if (dark) BuildDarkRoom();
         if (glass) BuildGlass();
@@ -71,7 +101,20 @@ public sealed class Testbed : MonoBehaviour
             offscreen = new RenderTexture(1280, 720, 24) { name = "Testbed offscreen" };
             cam.targetTexture = offscreen;
         }
+        if (Application.isBatchMode && GraphicsSettings.renderPipelineAsset == null) StartCoroutine(DrawUndrawn());
         Debug.Log($"[testbed] ready (offscreen: {offscreen != null}, shots: {shots ?? "none"})");
+    }
+
+    void LateUpdate()
+    {
+        if (wayFile == null || flat == null) return;
+        if (hers == null)
+            foreach (var r in Resources.FindObjectsOfTypeAll<MeshRenderer>())
+                if (r.name == "Astra") hers = r.transform;
+        var p = flat.Position;
+        var at = hers != null && hers.GetComponent<MeshRenderer>().enabled ? hers.position : new Vector3(float.NaN, 0, 0);
+        way.AppendFormat(System.Globalization.CultureInfo.InvariantCulture, "{0} {1} {2} {3} {4} {5}\n",
+            Time.unscaledTime, p.x, p.y, at.x, at.y, hers != null ? hers.localScale.y : 0);
     }
 
     void BuildWorld()
@@ -414,6 +457,13 @@ public sealed class Testbed : MonoBehaviour
     {
         float dt = Time.deltaTime;
         t += dt;
+        if (times != null && t > 3) times.Add(Time.unscaledDeltaTime * 1000);
+        if (flat != null)
+        {
+            flat.Step(dt);
+            Shoot();
+            return;
+        }
         if (dark)
         {
             DarkStep();
@@ -453,6 +503,20 @@ public sealed class Testbed : MonoBehaviour
         Shoot();
     }
 
+    /// <summary>A Windows player in batch mode draws no camera by itself (a Linux one does): the frames it did not
+    /// draw are drawn here.</summary>
+    IEnumerator DrawUndrawn()
+    {
+        int drawn = -1;
+        Camera.onPreCull += c => { if (c == cam) drawn = Time.frameCount; };
+        var end = new WaitForEndOfFrame();
+        while (true)
+        {
+            yield return end;
+            if (drawn != Time.frameCount) cam.Render();
+        }
+    }
+
     void Shoot()
     {
         if (shots != null && t > nextShot)
@@ -460,7 +524,18 @@ public sealed class Testbed : MonoBehaviour
             nextShot += shotEvery;
             StartCoroutine(Shot($"shot-{++shotN:00}.png"));
         }
-        if (quitAt > 0 && t > quitAt) Application.Quit();
+        if (quitAt > 0 && t > quitAt)
+        {
+            if (wayFile != null) File.WriteAllText(wayFile, way.ToString());
+            wayFile = null;
+            if (times != null && times.Count > 0)
+            {
+                times.Sort();
+                Debug.Log($"[testbed] {times.Count} frames: median {times[times.Count / 2]:0.000} ms, 95% {times[times.Count * 95 / 100]:0.000} ms");
+                times = null;
+            }
+            Application.Quit();
+        }
     }
 
     IEnumerator Shot(string name)
@@ -482,6 +557,6 @@ public sealed class Testbed : MonoBehaviour
             File.WriteAllBytes(path, tex.EncodeToPNG());
             Destroy(tex);
         }
-        Debug.Log($"[testbed] {name}: player {body.transform.position}");
+        Debug.Log($"[testbed] {name}: frame {Time.frameCount} at {t:0.00} s, player {(flat != null ? flat.Position : body.transform.position)}");
     }
 }

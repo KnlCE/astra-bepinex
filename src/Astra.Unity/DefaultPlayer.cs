@@ -25,6 +25,8 @@ namespace Astra.Unity
         GameObject player;
         CharacterController controller;
         Collider collider;
+        FlatBody flat;
+        PlayerInfo? flatLast;
         string searchedFor;
         float nextSearch;
         static readonly HashSet<int> NoIgnore = new HashSet<int>();
@@ -46,9 +48,46 @@ namespace Astra.Unity
             askCam = cam;
             askConfigured = configured;
             askMask = mask;
+            warnOf = warn;
             search.Run(locate ??= LocateAsked, warn);
             askCam = null;
             return picked;
+        }
+
+        /// <summary>The player it found is a 2D game's: a body of Unity's 2D physics, and none of its 3D one.</summary>
+        public bool Flat => player != null && flat != null && flat.Alive && !flats.Off;
+
+        /// <summary>2D physics as an optional part: a build without that module has no 2D player.</summary>
+        readonly Feature flats = new Feature("finding a 2D game's player");
+        Action lookFlat;
+        Action<string> warnOf;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void LookFlat()
+        {
+            flat = Body2D.Of(player);
+            flatLast = null;
+            drawn = nextPicture = 0;
+        }
+
+        /// <summary>Their height as drawn (<see cref="FlatLook.Tall"/>), 0 until they have stood still; when the picture is looked at again.</summary>
+        float drawn, nextPicture;
+        FlatLook.Calm calm;
+
+        /// <summary>The player now; where they were last while the game has their shape switched off.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        PlayerInfo? FlatInfo()
+        {
+            if (!flat.Read(out var feet, out float height)) return flatLast;
+            bool grounded = flat.Grounded(Time.deltaTime);
+            if (calm.Step(feet.y, grounded, height, Time.deltaTime) && Time.unscaledTime >= nextPicture)
+            {
+                nextPicture = Time.unscaledTime + 0.25f;
+                var picture = WorldCard.Body(player);
+                drawn = FlatLook.Tall(drawn, picture != null ? picture.bounds.max.y - feet.y : 0, height);
+            }
+            flatLast = new PlayerInfo { Feet = feet, Root = player, Grounded = grounded, Height = drawn };
+            return flatLast;
         }
 
         PlayerInfo? picked;
@@ -75,8 +114,18 @@ namespace Astra.Unity
                     player = found;
                     controller = found != null ? Compat.Get<CharacterController>(found) : null;
                     collider = found != null && controller == null ? Compat.Get<Collider>(found) : null;
-                    Description = found != null ? $"'{found.name}' ({why})" : "the ground under the camera";
+                    flat = null;
+                    if (found != null && controller == null && collider == null) flats.Run(lookFlat ??= LookFlat, warnOf);
+                    Description = found != null ? $"'{found.name}' ({why}{(flat != null ? ", a 2D body" : "")})" : "the ground under the camera";
                 }
+                // Found while the game had their shape switched off: looked at again with every search.
+                else if (found != null && flat == null && controller == null && collider == null) flats.Run(lookFlat ??= LookFlat, warnOf);
+            }
+            if (player != null && flat != null && flat.Alive)
+            {
+                PlayerInfo? info = null;
+                flats.Run(() => info = FlatInfo(), warnOf);
+                if (info.HasValue) return info;
             }
             if (player != null) return BuildInfo(player, controller, collider);
             var eye = cam.transform.position;
@@ -112,7 +161,7 @@ namespace Astra.Unity
             Physics.Raycast(feet + Vector3.up * 0.1f, Vector3.down, out var hit, 0.4f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
             && hit.normal.y > 0.5f;
 
-        static GameObject Find(Camera cam, string configured, out string why)
+        GameObject Find(Camera cam, string configured, out string why)
         {
             if (!string.IsNullOrEmpty(configured)) { why = "configured"; return GameObject.Find(configured); }
             var tagged = TaggedPlayer(cam);
@@ -127,7 +176,7 @@ namespace Astra.Unity
             return null;
         }
 
-        static GameObject TaggedPlayer(Camera cam)
+        GameObject TaggedPlayer(Camera cam)
         {
             GameObject found = null;
             float best = 15f;
@@ -135,6 +184,9 @@ namespace Astra.Unity
             {
                 if (!g.activeInHierarchy) continue;
                 float d = Vector3.Distance(g.transform.position, cam.transform.position);
+                // A 2D game's camera stands as far off as it likes: there the one in its picture is meant. Only a
+                // body of 2D physics: in a 3D game an object that far off is not the player.
+                if (d >= best && found == null && InPicture(cam, g) && IsFlat(g)) found = g;
                 if (d < best)
                 {
                     best = d;
@@ -142,6 +194,30 @@ namespace Astra.Unity
                 }
             }
             return found;
+        }
+
+        GameObject asked;
+        bool isFlat;
+        Action askFlat;
+
+        bool IsFlat(GameObject g)
+        {
+            asked = g;
+            isFlat = false;
+            flats.Run(askFlat ??= AskFlat, warnOf);
+            asked = null;
+            return isFlat;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void AskFlat() => isFlat = Body2D.On(asked);
+
+        /// <summary><paramref name="g"/> has no 3D body and stands in what <paramref name="cam"/> shows.</summary>
+        static bool InPicture(Camera cam, GameObject g)
+        {
+            if (Compat.Get<CharacterController>(g) != null || Compat.Get<Collider>(g) != null) return false;
+            var at = cam.WorldToViewportPoint(g.transform.position);
+            return at.z > 0 && at.x > -0.2f && at.x < 1.2f && at.y > -0.2f && at.y < 1.2f;
         }
 
         /// <summary>First person: the camera itself rides the player. Walk UP from the camera (never

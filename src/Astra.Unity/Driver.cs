@@ -54,6 +54,7 @@ namespace Astra.Unity
         // IntPtr constructor, which would skip a parameterless one.
         readonly FrameContext frame = new FrameContext(new Her(), new ParamSet(), new Cues());
         readonly FollowBrain follow = new FollowBrain();
+        readonly FlatFollower flatFollow = new FlatFollower(); // Driver.Flat.cs
         readonly TrailHint trail = new TrailHint();
         readonly DefaultPlayer defaultPlayer = new DefaultPlayer();
         readonly DefaultCamera defaultCamera = new DefaultCamera();
@@ -77,6 +78,8 @@ namespace Astra.Unity
         // Her size from the player's height (MatchPlayerHeight): the size in force, a new one waiting
         // to prove itself steady, and since when.
         float matched = -1, pending, pendingSince;
+        /// <summary>A 2D game: the most height its camera has shown where the player is.</summary>
+        float view;
         float lastSent; // when the last message went to the engine (unscaled time)
         Camera depthHeld; // the main camera whose URP depth texture is held for her (DepthRequests)
         static readonly string KeepAlive = Messages.Param(new ParamSet()); // an empty set: changes nothing
@@ -156,6 +159,7 @@ namespace Astra.Unity
                 }
                 shadow = new ShadowCaster { Note = m => log.LogInfo(m) };
                 light.Note = m => log.LogInfo(m);
+                card.Note = m => log.LogInfo(m);
                 if (!hooks.Attach(settings, compositor, log, OnBeginCamera, OnEndCamera, OnEndContext, OnBuiltInPreCull))
                 {
                     // No camera events, no moment to draw her in. Not a stop: without a compositor
@@ -209,6 +213,7 @@ namespace Astra.Unity
                 {
                     compositor?.Reset();
                     shadow?.Reset(0);
+                    card.Reset();
                 }
                 wasLive = live;
                 Runtime.Connected = live;
@@ -220,9 +225,10 @@ namespace Astra.Unity
                 {
                     compositor?.Reset(ring.Counter);
                     shadow?.Reset(ring.Counter);
+                    card.Reset(ring.Counter);
                 }
                 wasShown = shown;
-                if (compositor != null) compositor.Show = shown;
+                if (compositor != null) compositor.Show = shown && !flat;
                 // Shown again by the toggle key: she is placed anew, near the player (the follower's
                 // TrySpotNear, appearing in her puff), not where she was hidden. Her brain did not run
                 // meanwhile and the player may have gone on: from her old place, she would walk the
@@ -263,7 +269,7 @@ namespace Astra.Unity
                 }
             });
             // What a Link tool asks before it moves her (AstraSdk.Drawn): drawn into the main camera, placed.
-            Runtime.Drawn = !faulted && compositor != null && compositor.Show && main != null && her.Placed;
+            Runtime.Drawn = !faulted && (flat ? wasShown : compositor != null && compositor.Show) && main != null && her.Placed;
             // The frame's optional parts, outside its fence: each answers for itself (Feature).
             if (faulted) return;
             try { StepHeld(); } // Driver.Bones.cs: no picture of her, no item in her hand
@@ -280,7 +286,7 @@ namespace Astra.Unity
                     ? her.Position + (her.Up ?? Vector3.up) * (HerHeight * scale * (float)(0.5 - AnchorHeight.Of(her.Anchor)))
                     : (Vector3?)null;
             if (main == null) return;
-            if (wasLive && whereLine.Due) sayingWhere.Run(() => whereLine.Check(main, her, HerHeight * scale, compositor, log, settings.PictureAge.Value), warn);
+            if (wasLive && !flat && whereLine.Due) sayingWhere.Run(() => whereLine.Check(main, her, HerHeight * scale, compositor, log, settings.PictureAge.Value), warn);
         }
 
         /// <summary>
@@ -387,8 +393,9 @@ namespace Astra.Unity
                     () => defaultPlayer.Pick(cam, configured, mask, frame.Player, warn))
                 : defaultPlayer.Pick(cam, configured, mask, frame.Player, warn);
             IgnorePlayer(frame.Player?.Root);
+            StepFlat();
             // The way you went, for the follower where the integration gives none.
-            trail.Step(frame);
+            if (!flat) trail.Step(frame);
             frame.Trail = trail;
             frame.Scale = scale;
             frame.CanRest = link != null && link.Names(RestLaw.Cap);
@@ -408,7 +415,7 @@ namespace Astra.Unity
             // Her run at its fastest in this world (her size, the game's MaxSpeed): no gait goes faster.
             GaitLaw.Top = GaitLaw.TopFor(scale, frame.Follow.MaxSpeed);
             var brain = integration?.Brain;
-            if (brain == null || !Guarded("brain", () => { brain.Step(frame); Checked(her); return true; }, () => false)) follow.Step(frame);
+            if (brain == null || !Guarded("brain", () => { brain.Step(frame); Checked(her); return true; }, () => false)) (flat ? (IBrain)flatFollow : follow).Step(frame);
             if (!Finite(her.Position) || !Finite(her.Facing) || (her.Up.HasValue && !Finite(her.Up.Value)))
             {
                 // Only reachable from the foundation's own follower now (an integration's NaN is
@@ -476,16 +483,34 @@ namespace Astra.Unity
         {
             float fixedScale = Settings.Pick(settings.Scale, d?.Scale);
             bool playerSetScale = settings.Scale.Value != (float)settings.Scale.DefaultValue;
-            float? match = d?.MatchPlayerHeight;
-            if (playerSetScale || !match.HasValue)
+            // A 2D game's units are any size: there she is sized to the player unless told otherwise.
+            float? match = d?.MatchPlayerHeight ?? (flat && d?.Scale == null ? 1f : (float?)null);
+            // There the player's own Scale is beside the hero's height, not beside metres.
+            bool byPicture = flat && match.HasValue;
+            sizedToPlayer = byPicture || (match.HasValue && !playerSetScale);
+            if (!sizedToPlayer)
             {
                 matched = -1;
                 return fixedScale;
             }
             float height = frame.Player?.Height ?? 0;
-            if (height > 0 && !float.IsInfinity(height))
+            if (byPicture != sizedToPicture) matched = -1;
+            if (matched < 0) view = 0;
+            sizedToPicture = byPicture;
+            if (height > 0 && !float.IsInfinity(height) && !(byPicture && card.Tall <= 0))
             {
-                float wanted = Mathf.Clamp(height * match.Value / HerHeight, 0.05f, 20f);
+                if (byPicture)
+                {
+                    if (main != null && frame.Player?.Root is GameObject body && body != null)
+                    {
+                        var eye = main.transform;
+                        view = Mathf.Max(view, FlatLook.View(main.orthographic, main.orthographicSize, main.fieldOfView,
+                            Vector3.Dot(body.transform.position - eye.position, eye.forward)));
+                    }
+                    height = FlatLook.Beside(height, view);
+                }
+                float share = byPicture ? match.Value * settings.Scale.Value / card.Tall : match.Value;
+                float wanted = Mathf.Clamp(height * share / HerHeight, 0.05f, 20f);
                 if (matched < 0)
                 {
                     matched = pending = wanted; // the first height: at once, before she is seen
@@ -594,6 +619,7 @@ namespace Astra.Unity
             if (compositor != null) compositor.Ring = null;
             compositor?.Reset();
             shadow?.Reset(0);
+            card.Reset();
             light.Reset();
             views.Count = 0;
             try
@@ -604,6 +630,7 @@ namespace Astra.Unity
                 compositor?.Reset(ring.Counter);
                 BonesSession(); // the bones list and revision this session's frames carry
                 shadow?.Reset(ring.Counter);
+                card.Reset(ring.Counter);
                 // Views besides the main one: as many as the engine draws and its ring holds (none for an
                 // engine from before views, which would take every camera for the main one, or one that
                 // named its caps without "views").
@@ -637,7 +664,7 @@ namespace Astra.Unity
         /// <summary>Her shadow caster, before <paramref name="cam"/> draws its shadow maps: the newest one
         /// from her frames, or hidden (shadows off, or none sent).</summary>
         [MethodImpl(MethodImplOptions.NoInlining)]
-        void UpdateShadow(Camera cam) => shadow?.Update(ring, cam, compositor != null && compositor.Show && settings.Shadows.Value);
+        void UpdateShadow(Camera cam) => shadow?.Update(ring, cam, compositor != null && compositor.Show && !flat && settings.Shadows.Value);
 
         bool IsExtraKnown(Camera cam) =>
             integration?.ExtraCamera != null && her.Placed && link != null && link.Ready
@@ -701,6 +728,8 @@ namespace Astra.Unity
             try { shadow?.Dispose(); }
             catch (Exception) { /* already broken */ }
             shadow = null;
+            try { card.Dispose(); }
+            catch (Exception) { /* already broken */ }
             // B1: a foundation that is broken must let go of her too — never hold her mute.
             try { link?.Dispose(); }
             catch (Exception) { /* already broken */ }
@@ -739,6 +768,7 @@ namespace Astra.Unity
             ring?.Dispose();
             compositor?.Dispose();
             shadow?.Dispose();
+            card.Dispose();
         }
     }
 }
