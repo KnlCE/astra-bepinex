@@ -75,6 +75,10 @@ namespace Astra.Unity
         int placedFrame = -10;
         Vector3 goodPosition, goodFacing = Vector3.forward;
         float scale = 1;
+        /// <summary>What <see cref="scale"/> is made of: the size this game gives her (<see cref="Size"/>),
+        /// and the player's own beside it (<see cref="BridgeLink.HerSize"/>), eased.</summary>
+        float gameScale = 1, playersSize = 1;
+        readonly HurryLaw hurry = new HurryLaw();
         // Her size from the player's height (MatchPlayerHeight): the size in force, a new one waiting
         // to prove itself steady, and since when.
         float matched = -1, pending, pendingSince;
@@ -398,6 +402,8 @@ namespace Astra.Unity
             if (!flat) trail.Step(frame);
             frame.Trail = trail;
             frame.Scale = scale;
+            frame.PlayersSize = playersSize;
+            frame.HerHeight = HerHeight * scale;
             frame.CanRest = link != null && link.Names(RestLaw.Cap);
 
             if (integration != null)
@@ -413,7 +419,13 @@ namespace Astra.Unity
             }
 
             // Her run at its fastest in this world (her size, the game's MaxSpeed): no gait goes faster.
-            GaitLaw.Top = GaitLaw.TopFor(scale, frame.Follow.MaxSpeed);
+            // The size the player set changes it by GaitLaw.PaceAt, not by as much as she grows.
+            // Made small by the player and left far behind, she hurries a little past it (HurryLaw).
+            float ownRun = GaitLaw.TopFor(gameScale * GaitLaw.PaceAt(playersSize), frame.Follow.MaxSpeed);
+            if (her.Placed && frame.Player is PlayerInfo p)
+                ownRun *= hurry.Step(playersSize, p.Feet.x, p.Feet.z, Across(p.Feet - her.Position), ownRun,
+                    frame.Follow.FollowStart, frame.Follow.TeleportDistance, frame.DeltaTime);
+            GaitLaw.Top = GaitLaw.TopFor(ownRun / GaitLaw.RunTop, frame.Follow.MaxSpeed);
             var brain = integration?.Brain;
             if (brain == null || !Guarded("brain", () => { brain.Step(frame); Checked(her); return true; }, () => false)) (flat ? (IBrain)flatFollow : follow).Step(frame);
             if (!Finite(her.Position) || !Finite(her.Facing) || (her.Up.HasValue && !Finite(her.Up.Value)))
@@ -460,8 +472,14 @@ namespace Astra.Unity
             }
             carrierAt = carrier != null && Finite(carrierPos) ? carrierPos : (Vector3?)null;
 
-            scale = Size(d, dt);
+            gameScale = Size(d, dt);
+            // The player's slider: she grows under it while they look, and is simply that size when they do not.
+            float set = link?.HerSize ?? 1;
+            playersSize = wasShown ? Mathf.MoveTowards(playersSize, set, Mathf.Max(playersSize, set) * 1.5f * dt) : set;
+            scale = Mathf.Clamp(gameScale * playersSize, 0.05f, 20f);
         }
+
+        static float Across(Vector3 v) => new Vector2(v.x, v.z).magnitude;
 
         /// <summary>A carrier that still exists (a destroyed one is none).</summary>
         static Transform Live(Transform t) => t != null ? t : null;
@@ -472,7 +490,7 @@ namespace Astra.Unity
             carrier.position + carrier.rotation * Quaternion.Inverse(carrierTurn) * (p - carrierPos);
 
         /// <summary>
-        /// Her size: the player's own Scale wins; else the integration's "this tall next to the
+        /// The size this game gives her: the player's own Scale wins; else the integration's "this tall next to the
         /// player" (<see cref="IntegrationDefaults.MatchPlayerHeight"/>); else its fixed Scale; else 1.
         /// A player's height is their STANDING height, but a game may report the height of the pose
         /// of the moment (PEAK's head height drops in a crouch): so a new height is taken up only
@@ -530,7 +548,7 @@ namespace Astra.Unity
                 }
             }
             if (matched < 0) return fixedScale;
-            return Mathf.MoveTowards(scale, matched, Mathf.Max(scale, matched) * 0.5f * dt);
+            return Mathf.MoveTowards(gameScale, matched, Mathf.Max(gameScale, matched) * 0.5f * dt);
         }
 
         /// <summary>Take up the integration registered most recently (and say so) — unless it is the

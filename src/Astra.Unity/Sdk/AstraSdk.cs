@@ -449,6 +449,16 @@ namespace Astra.Sdk
         internal IPathHint Trail;
         /// <summary>Her size beside her authored one.</summary>
         internal float Scale = 1;
+        /// <summary>The part of it the player set in Astra (1 = 100 %).</summary>
+        internal float PlayersSize = 1;
+        /// <summary>
+        /// How tall she stands in this game's units NOW, feet to the top of the head: what you size a hold,
+        /// a seat or a hint by her body with, never a constant. The size you gave her
+        /// (<see cref="IntegrationDefaults.Scale"/>, <see cref="IntegrationDefaults.MatchPlayerHeight"/>)
+        /// times the one the player set in Astra, so it can change while they play. Reckoned for the
+        /// built-in character: another one the player wears may be a little taller or shorter.
+        /// </summary>
+        public float HerHeight { get; internal set; }
         /// <summary>The engine knows her rests (<see cref="Astra.Bridge.RestLaw.Cap"/>).</summary>
         internal bool CanRest;
 

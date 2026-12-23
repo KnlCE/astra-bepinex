@@ -244,6 +244,13 @@ from.
 She takes up a new player height only after it has held for a second, but report 0 whenever the
 player is not standing anyway.
 
+The player can also set her size for your game in Astra (Games, half to twice the size you gave her), and
+change it while they play. The foundation multiplies it in; whatever YOU fit to her body — a hold her hands
+reach, a hint above her head, the room she needs — must be sized by `f.HerHeight`, never by a constant.
+It has the size from `MatchPlayerHeight` in it already: where you reckoned her height as
+`player.Height * share`, read `f.HerHeight` instead and multiply by nothing. A constant `c` fitted when she
+stood `H` tall is `c * f.HerHeight / H`.
+
 ### Where she stands: `UseBrain`
 
 A brain is an `IBrain` with one method, `Step(FrameContext f)`, called every frame. It writes
@@ -256,6 +263,7 @@ A brain is an `IBrain` with one method, `Step(FrameContext f)`, called every fra
 | `Params`, `Cues` | raw facts and cues (below) |
 | `Default` | the stock follower |
 | `Follow` | the follow settings in effect (`KeepDistance`, `FollowStart`, `TeleportDistance`, `MaxSpeed`, `RoamRadius`) |
+| `HerHeight` | how tall she stands now, in this game's units: yours times the size the player set in Astra |
 | `GroundMask` | the layers she walks on |
 | `Raycast`, `CapsuleCast`, `GroundBelow` | physics queries that skip the player's own colliders and triggers |
 | `SupportBelow(point, reach, radius, out hit)` | the ground a foot stands on: under its centre, or where that is a hole deeper than a step, the highest walkable face under a disc (a crack narrower than it is no hole); `skipMovingBodies` leaves out bodies the physics moves |
@@ -330,6 +338,13 @@ Her gait never goes faster than her run, `Gait.Top`: 4 of her own metres a secon
 behind her. Whatever pace you give `Walk` or `Step`, she runs at `Gait.Top` at most, and a player who
 runs faster leaves her behind until she catches up. If your brain moves her itself, not by a gait (a
 straight step of its own, a fight's dash), move her no faster than `Gait.Top` either.
+
+`Gait.Top` follows the size the player set in Astra, so read it each frame. Made smaller, she is slower by as
+much; made bigger, she is faster by the root of it (at 200 %, 1.4 times), her steps longer and rarer. A small
+her left far behind hurries up to 1.5 times her run (never past the one she has at 100 %) when that catches
+the player up; after one who runs faster she keeps her own pace, and past `TeleportDistance` she is put beside
+them as ever. A pace of your own (a stroll, a walk to a thing) is
+yours to scale.
 
 `Step(want, dt)` takes the velocity she wants instead of a place; `ArriveSpeed(left)` is the speed
 to slow into a stop `left` on; `Stop()` stands her still at once (a teleport, a seat). Only the

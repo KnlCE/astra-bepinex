@@ -256,7 +256,7 @@ public class BridgeLinkTests
         for (int i = 0; i < 50 && !warned.Exists(l => l.Contains("'seat'")); i++) await Task.Delay(50);
         http.Stop();
 
-        Assert.Contains("\"caps\":[\"warn\",\"capture\"]", hello);
+        Assert.Contains("\"caps\":[\"warn\",\"capture\",\"size\"]", hello);
         Assert.Contains("\"params\":[{\"name\":\"speed\",\"type\":\"float\"},{\"name\":\"airborne\",\"type\":\"bool\"},{\"name\":\"climbing\",\"type\":\"bool\"}]", hello);
         lock (warned)
         {
@@ -306,7 +306,7 @@ public class BridgeLinkTests
             Assert.Equal(2, hellos.Count);
             Assert.Contains("\"params\":", hellos[0]);
             Assert.DoesNotContain("\"params\":", hellos[1]);
-            Assert.Contains("\"caps\":[\"warn\",\"capture\"]", hellos[1]);
+            Assert.Contains("\"caps\":[\"warn\",\"capture\",\"size\"]", hellos[1]);
         }
     }
 
@@ -364,6 +364,45 @@ public class BridgeLinkTests
             Assert.DoesNotContain("\"depth\"", hellos[0]);
             Assert.Contains("{\"name\":\"climbing\",\"type\":\"bool\"},{\"name\":\"depth\",\"type\":\"float\"}", hellos[1]);
         }
+    }
+
+    /// <summary>Her size as the player set it: the hello reply's, then each change's; an engine that says
+    /// none, or something that is no size, leaves her as the game has her.</summary>
+    [Fact]
+    public async Task the_players_size_of_her_is_the_last_the_engine_named()
+    {
+        int port = FreePort();
+        var http = new HttpListener();
+        http.Prefixes.Add($"http://127.0.0.1:{port}/");
+        http.Start();
+        const string hello = "{\"t\":\"hello\",\"v\":1,\"engine\":\"e\",\"ver\":\"0\",\"shm\":\"x\",\"maxW\":8,\"maxH\":8,\"caps\":[\"warn\",\"size\"]";
+        var next = new SemaphoreSlim(0);
+        var served = Task.Run(async () =>
+        {
+            var ws = (await (await http.GetContextAsync()).AcceptWebSocketAsync(null)).WebSocket;
+            await Receive(ws);
+            foreach (var said in new[] { hello + ",\"size\":1.5}", "{\"t\":\"size\",\"k\":0.8}", "{\"t\":\"size\",\"k\":\"big\"}", "{\"t\":\"size\",\"k\":2.0}", hello + "}" })
+            {
+                await Send(ws, said);
+                await next.WaitAsync(5000);
+            }
+        });
+
+        using var link = new BridgeLink("test", port, retryMs: 2000);
+        Assert.Equal(1f, link.HerSize);
+        link.MarkWanted();
+        link.Start();
+        foreach (float size in new[] { 1.5f, 0.8f, 1f, 2f, 1f })
+        {
+            for (int i = 0; i < 100 && link.HerSize != size; i++)
+            {
+                link.MarkWanted();
+                await Task.Delay(50);
+            }
+            Assert.Equal(size, link.HerSize);
+            next.Release();
+        }
+        http.Stop();
     }
 
     static async Task<string> Receive(WebSocket ws)
