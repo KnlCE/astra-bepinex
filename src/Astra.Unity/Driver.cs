@@ -367,13 +367,18 @@ namespace Astra.Unity
             frame.DeltaTime = Time.deltaTime;
             frame.Camera = cam;
             frame.GroundMask = mask;
+            // Made bigger by the player, she keeps farther off (RoomLaw).
+            float keep = Settings.Pick(settings.KeepDistance, d?.KeepDistance), start = Settings.Pick(settings.FollowStart, d?.FollowStart);
+            float far = Settings.Pick(settings.TeleportDistance, d?.TeleportDistance);
+            float wider = RoomLaw.Wider(playersSize, start, far);
+            frame.Wider = wider;
             frame.Follow = new FollowSettings
             {
-                KeepDistance = Settings.Pick(settings.KeepDistance, d?.KeepDistance),
-                FollowStart = Settings.Pick(settings.FollowStart, d?.FollowStart),
-                TeleportDistance = Settings.Pick(settings.TeleportDistance, d?.TeleportDistance),
+                KeepDistance = keep * wider,
+                FollowStart = start * wider,
+                TeleportDistance = far,
                 MaxSpeed = Settings.Pick(settings.MaxSpeed, d?.MaxSpeed),
-                RoamRadius = Settings.Pick(settings.RoamRadius, d?.RoamRadius),
+                RoamRadius = RoomLaw.Roam(Settings.Pick(settings.RoamRadius, d?.RoamRadius), keep, wider),
             };
             frame.Default = follow;
             if (compositor != null) compositor.Defaults = d;

@@ -451,6 +451,9 @@ namespace Astra.Sdk
         internal float Scale = 1;
         /// <summary>The part of it the player set in Astra (1 = 100 %).</summary>
         internal float PlayersSize = 1;
+        /// <summary>What that makes of her distances (<see cref="Astra.Bridge.RoomLaw"/>); they are in
+        /// <see cref="Follow"/> already.</summary>
+        internal float Wider = 1;
         /// <summary>
         /// How tall she stands in this game's units NOW, feet to the top of the head: what you size a hold,
         /// a seat or a hint by her body with, never a constant. The size you gave her
@@ -501,9 +504,13 @@ namespace Astra.Sdk
         /// third-person camera does not look through her), then the sides, then straight ahead, then
         /// behind. Of those not behind, one level with the player's feet before one that is not (a sofa,
         /// a table: she would appear standing on it). False when there is none (a pinnacle, a narrow
-        /// ledge) — never "the player's own feet".
+        /// ledge) — never "the player's own feet". When the player has made her bigger and there is none that far
+        /// off, one nearer, as far as she would stand at 100 %.
         /// </summary>
-        public bool TrySpotNear(Vector3 feet, Vector3 forward, float distance, out Vector3 spot)
+        public bool TrySpotNear(Vector3 feet, Vector3 forward, float distance, out Vector3 spot) =>
+            SpotAt(feet, forward, distance, out spot) || (Wider > 1 && SpotAt(feet, forward, distance / Wider, out spot));
+
+        bool SpotAt(Vector3 feet, Vector3 forward, float distance, out Vector3 spot)
         {
             forward.y = 0;
             forward = forward.sqrMagnitude > 1e-6f ? forward.normalized : Vector3.forward;
@@ -558,7 +565,9 @@ namespace Astra.Sdk
         internal Action<FrameContext, Vector3> HoldImpl, HaltImpl;
     }
 
-    /// <summary>The follow settings in effect this frame.</summary>
+    /// <summary>The follow settings in effect this frame. When the player has made her bigger in Astra (over 100 %),
+    /// <see cref="KeepDistance"/>, <see cref="FollowStart"/> and <see cref="RoamRadius"/> are that much farther than
+    /// what was set.</summary>
     public struct FollowSettings
     {
         public float KeepDistance;
