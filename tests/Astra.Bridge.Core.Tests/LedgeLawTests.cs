@@ -10,7 +10,7 @@ using Xunit;
 /// </summary>
 public class LedgeLawTests
 {
-    const float Dt = 1 / 60f, Full = 3.7f, Close = 1.84f;
+    const float Dt = 1 / 60f, Full = 2.4f, Close = 1.84f;
 
     sealed class Walk
     {
@@ -149,12 +149,21 @@ public class LedgeLawTests
     }
 
     [Theory]
-    [InlineData(2.4f, 1.6f, 1f, 1.84f)] // the nearest she walks beside them
-    [InlineData(4.8f, 3.2f, 2f, 1.84f)] // twice as big: as near as at 100 %
-    [InlineData(1.2f, 0.5f, 1f, 1f)]
-    [InlineData(0.9f, 1.6f, 1f, 0.9f)] // never farther than her place is
-    public void Her_nearer_place_is_the_nearest_at_100_percent(float trip, float keep, float wider, float near) =>
-        Assert.Equal(near, LedgeLaw.Nearest(trip, keep, wider), 4);
+    [InlineData(2.4f, 1.6f, 1.84f)] // the nearest she walks beside them
+    [InlineData(4.8f, 3.2f, 3.68f)] // twice as big, her personal space twice as wide
+    [InlineData(1.2f, 0.5f, 1f)]
+    [InlineData(0.9f, 1.6f, 0.9f)] // never farther than her place is
+    public void Her_nearer_place_is_just_outside_her_personal_space(float trip, float keep, float near) =>
+        Assert.Equal(near, LedgeLaw.Nearest(trip, keep), 4);
+
+    /// <summary>In her personal space no step of hers goes toward the player: a place there she would not get to.</summary>
+    [Fact]
+    public void Her_nearer_place_is_never_in_her_personal_space_unless_her_place_is()
+    {
+        for (float keep = 0.2f; keep < 5; keep += 0.1f)
+            for (float trip = keep; trip < 10; trip += 0.1f)
+                Assert.InRange(LedgeLaw.Nearest(trip, keep), keep, trip);
+    }
 
     [Fact]
     public void Behind_them_is_on_the_way_they_walked()

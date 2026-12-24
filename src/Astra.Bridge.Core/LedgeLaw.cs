@@ -87,10 +87,11 @@ namespace Astra.Bridge
             return other;
         }
 
-        /// <summary>How near the player her nearest place beside them is: the nearest one she walks at at 100 %
-        /// (<paramref name="keep"/>, her personal space, is <paramref name="wider"/> times as wide as there), never
-        /// farther than <paramref name="trip"/>.</summary>
-        internal static float Nearest(float trip, float keep, float wider) =>
-            Math.Min(trip, Math.Max(keep / Math.Max(wider, 1f) * RoomLaw.BesideKeep, 1f));
+        /// <summary>How near the player her nearest place beside them is: just outside her personal space
+        /// (<paramref name="keep"/>, as wide as it is at the size the player set), never farther than
+        /// <paramref name="trip"/>. Not as near as at 100 %, as before a wall (<see cref="RoomLaw.Beside"/>): no step
+        /// of hers goes toward the player in that space, so she would slide round it, out to the edge, and here no
+        /// wall holds her.</summary>
+        internal static float Nearest(float trip, float keep) => Math.Min(trip, Math.Max(keep * RoomLaw.BesideKeep, 1f));
     }
 }

@@ -132,7 +132,7 @@ namespace Astra.Unity
         readonly LedgeLaw ledge = new LedgeLaw();
         System.Func<bool, bool, bool> goesOn;
         FrameContext asking;
-        Vector3 askFrom, askWay, lineWay;
+        Vector3 askFrom, askWay, placeAt, placeWay;
         float askFar, askNear;
         // Your pace eased (PaceTau) and your position as she walks with you (SeeTau).
         Vector3 paceVel, seen;
@@ -374,7 +374,7 @@ namespace Astra.Unity
                 gait.Stop();
             }
             bool byEdge = !braking && ByEdge(target, her.Position);
-            if (byEdge) moved = AtEdge(f, moved, flatToPlayer);
+            if (byEdge) moved = AtEdge(f, moved);
             // How far her step got her: after the colliders, before what she gives up on purpose below.
             headway.Add(dt, wantFlat, horizontal.x * dt, horizontal.z * dt, moved.x, moved.z);
             // ...and no step of hers takes her nearer you in it (her gait may still be turning away) — a halt at
@@ -497,6 +497,7 @@ namespace Astra.Unity
         Vector3 FollowVelocity(FrameContext f, FollowSettings s, Vector3 target, float pace, Vector3 flatToPlayer, float flat, Vector3 at, float dt, out Vector3 aim)
         {
             aim = target;
+            placeAt = target; // standing, you are who she comes up to
             tripLeft -= dt;
             if (tripLeft <= 0) PickTrip(s);
             var towardPlayer = flatToPlayer / Mathf.Max(flat, 1e-3f);
@@ -529,7 +530,8 @@ namespace Astra.Unity
             var beside = Quaternion.AngleAxis(side * tripAngle, Vector3.up) * dir;
             bool walled = f.Wider > 1 && f.Raycast(seen + Vector3.up * 1.2f, beside, tripDistance, out _);
             float trip = RoomLaw.Beside(tripDistance, f.Wider, walled);
-            LookBeside(f, s, target, dir, right, flatToPlayer, trip, dt);
+            if (LookBeside(f, s, target, dir, right, flatToPlayer, trip, dt))
+                beside = Quaternion.AngleAxis(side * tripAngle, Vector3.up) * dir; // the other side, from now
             // (Slower than this beside you she would drop behind; that is what she is to do when her place is there.)
             float slowest = -0.4f;
             Vector3 spot;
@@ -544,7 +546,8 @@ namespace Astra.Unity
                 else spot = seen - dir * trip;
             }
             else spot = seen + beside * (ledge.At == LedgeLaw.Place.Near ? askNear : trip);
-            lineWay = dir;
+            placeAt = spot;
+            placeWay = dir;
             aim = spot;
             var toSpot = spot - (target - flatToPlayer);
             toSpot.y = 0;
@@ -560,11 +563,11 @@ namespace Astra.Unity
         }
 
         /// <summary>Whether the ground goes on beside you to her place there, looked at a few times a second
-        /// (<see cref="LedgeLaw"/>).</summary>
-        void LookBeside(FrameContext f, FollowSettings s, Vector3 target, Vector3 dir, Vector3 right, Vector3 flatToPlayer, float trip, float dt)
+        /// (<see cref="LedgeLaw"/>). True when she changes sides.</summary>
+        bool LookBeside(FrameContext f, FollowSettings s, Vector3 target, Vector3 dir, Vector3 right, Vector3 flatToPlayer, float trip, float dt)
         {
-            askNear = LedgeLaw.Nearest(trip, s.KeepDistance, f.Wider);
-            if (!ledge.Due(dt, f.Player is PlayerInfo p && p.Grounded)) return;
+            askNear = LedgeLaw.Nearest(trip, s.KeepDistance);
+            if (!ledge.Due(dt, f.Player is PlayerInfo p && p.Grounded)) return false;
             asking = f;
             askFrom = target;
             askWay = dir;
@@ -572,11 +575,13 @@ namespace Astra.Unity
             goesOn ??= GoesOn;
             var was = ledge.At;
             bool tucked = Vector3.Dot(flatToPlayer, dir) > 0.8f * s.KeepDistance && Mathf.Abs(Vector3.Dot(flatToPlayer, right)) < 0.5f;
-            if (ledge.Look(goesOn, tucked)) side = -side;
+            bool changed = ledge.Look(goesOn, tucked);
+            if (changed) side = -side;
             if (Verbose && ledge.At != was)
                 Note?.Invoke(ledge.At == LedgeLaw.Place.Behind ? "ledge: no ground beside you; she walks behind you"
                     : ledge.At == LedgeLaw.Place.Near ? $"ledge: no ground {trip:0.0} beside you; she walks {askNear:0.0} off"
                     : "ledge: the ground goes on beside you again");
+            return changed;
         }
 
         /// <summary>Whether she walks, on ground, from where you stand to her place beside you (on your other side,
@@ -599,13 +604,15 @@ namespace Astra.Unity
         bool ByEdge(Vector3 target, Vector3 at) =>
             mode == Mode.Follow && !detour.Active && ledge.At != LedgeLaw.Place.Beside && feet.AirTime <= 0 && target.y > at.y - 1f;
 
-        /// <summary>Her step by an edge: never off it. One that would be goes to your line instead, along the edge;
-        /// where that is no ground either she waits (held up there, her puff comes as ever).</summary>
-        Vector3 AtEdge(FrameContext f, Vector3 moved, Vector3 flatToPlayer)
+        /// <summary>Her step by an edge: never off it. One that would be goes across to her place instead (beside
+        /// you, or on your tracks), along the edge; where that is no ground either she waits (held up there, her puff
+        /// comes as ever).</summary>
+        Vector3 AtEdge(FrameContext f, Vector3 moved)
         {
             var at = f.Her.Position;
             if (moved.sqrMagnitude <= 1e-8f || WalkableTo(f, feet, at, at + moved)) return moved;
-            var line = flatToPlayer - lineWay * Vector3.Dot(flatToPlayer, lineWay);
+            var line = new Vector3(placeAt.x - at.x, 0, placeAt.z - at.z);
+            line -= placeWay * Vector3.Dot(line, placeWay);
             float off = line.magnitude;
             if (off < 0.05f) return Vector3.zero;
             var step = Slide(f, line / off * Mathf.Min(off, new Vector3(moved.x, 0, moved.z).magnitude));
